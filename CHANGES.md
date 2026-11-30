@@ -1,6 +1,6 @@
 # Changelog for BROStar API
 
-## 1.85 (unreleased)
+## 1.85 (2026-11-30)
 
 
 -   Feature [GMN]: New endpoint `uploadtasks/gmn/<bro_id>/comparison/`. Send the complete GMN; without `confirm` it returns the actions needed, with `confirm=true` it creates GMN_MeasuringPoint, GMN_TubeReference and GMN_MeasuringPointEndDate uploadtasks.
