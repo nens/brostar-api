@@ -2,6 +2,7 @@
 import pytest
 
 from api.models import UploadTask
+from api.signals import pre_save_upload_task, to_bro_datetime, translate_bro_error
 from api.tests.fixtures import (  # noqa: F401
     frd,
     geo_electric_measurement,
@@ -22,11 +23,78 @@ from frd.models import (
     GeoElectricMeasurement,
     MeasurementConfiguration,
 )
+from gar.models import GAR
 from gld.models import GLD, Observation  # Example model to check side effects
 from gmn.models import GMN, Measuringpoint
 from gmw.models import GMW, Event, MonitoringTube  # Example model to check side effects
 
 from ..models import Organisation
+
+
+@pytest.mark.parametrize(
+    ("error_message", "expected_translation"),
+    [
+        (
+            "De combinatie van Posities inmeten.naam gebeurtenis "
+            "(PositionsMeasuring.eventName) = gebeurtenisEen op "
+            "Posities inmeten.datum gebeurtenis "
+            "(PositionsMeasuring.eventDate) = (2016-12-18, JJJJ-MM-DD) "
+            "is niet correct: Er is reeds een zelfde gebeurtenis op deze datum geregistreerd.",
+            "Er is al een gebeurtenisEen geregistreerd op 2016-12-18.",
+        ),
+        (
+            "De combinatie van Beschermconstructie.naam gebeurtenis "
+            "(WellHeadProtector.eventName) = beschermconstructieVeranderd op "
+            "Beschermconstructie.datum gebeurtenis "
+            "(WellHeadProtector.eventDate) = (2016-12-18, JJJJ-MM-DD) "
+            "is niet correct: Er is reeds een zelfde gebeurtenis op deze datum geregistreerd.",
+            "Er is al een beschermconstructieVeranderd geregistreerd op 2016-12-18.",
+        ),
+    ],
+)
+def test_translate_bro_error_for_duplicate_events(
+    error_message: str, expected_translation: str
+):
+    assert translate_bro_error(error_message) == expected_translation
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        # Frontend format (UTC with milliseconds), summer and winter time
+        ("1993-04-28T11:00:00.000Z", "1993-04-28T13:00:00+02:00"),
+        ("2007-11-15T10:00:00Z", "2007-11-15T11:00:00+01:00"),
+        # Already in the BRO format: keep the original
+        ("1993-04-28T13:00:00+02:00", "1993-04-28T13:00:00+02:00"),
+        ("2018-10-23T16:59:32+00:00", "2018-10-23T16:59:32+00:00"),
+        # No time zone or not a datetime: leave unchanged
+        ("1993-04-28T13:00:00", "1993-04-28T13:00:00"),
+        ("onbekend", "onbekend"),
+        (None, None),
+    ],
+)
+def test_to_bro_datetime(value, expected):
+    assert to_bro_datetime(value) == expected
+
+
+def test_pre_save_gar_normalizes_sampling_datetime():
+    task = UploadTask(
+        bro_domain="GAR",
+        registration_type="GAR",
+        request_type="replace",
+        metadata={"qualityRegime": "IMBRO/A", "requestReference": "test"},
+        sourcedocument_data={
+            "fieldResearch": {"samplingDateTime": "1993-04-28T11:00:00.000Z"}
+        },
+        bro_errors="",
+    )
+
+    pre_save_upload_task(sender=UploadTask, instance=task)
+
+    assert (
+        task.sourcedocument_data["fieldResearch"]["samplingDateTime"]
+        == "1993-04-28T13:00:00+02:00"
+    )
 
 
 @pytest.mark.django_db
@@ -239,6 +307,168 @@ def test_post_save_uploadtask_triggers_create_objects_gld(organisation: Organisa
     assert gld_instance.bro_id == "GLD000000012345"
     assert gld_instance.gmw_bro_id == "BRO123"
     assert int(gld_instance.tube_number) == 1
+
+
+@pytest.mark.django_db
+def test_post_save_uploadtask_triggers_create_objects_gar(organisation: Organisation):  # noqa: F811
+    """A completed GAR registration creates the GAR with its field and lab data."""
+    UploadTask.objects.create(
+        data_owner=organisation,
+        bro_domain="GAR",
+        registration_type="GAR",
+        request_type="registration",
+        status="COMPLETED",
+        bro_id="GAR000000012345",
+        metadata={
+            "qualityRegime": "IMBRO/A",
+            "requestReference": "BROSTAR_Request",
+            "deliveryAccountableParty": "50616641",
+        },
+        sourcedocument_data={
+            "objectIdAccountableParty": "test_upload",
+            "qualityControlMethod": "onbekend",
+            "gmwBroId": "GMW000000012345",
+            "tubeNumber": 2,
+            "fieldResearch": {
+                "samplingDateTime": "1993-04-28T14:00:00+02:00",
+                "samplingOperator": "27376655",
+                "pumpType": "onderwaterpomp",
+                "hoseReused": "nee",
+                "groundWaterLevelDroppedTooMuch": "onbekend",
+                "fieldMeasurements": [
+                    {
+                        "parameter": 1522,
+                        "unit": "Cel",
+                        "fieldMeasurementValue": 9.8,
+                        "qualityControlStatus": "goedgekeurd",
+                    }
+                ],
+            },
+            "laboratoryAnalyses": [
+                {
+                    "responsibleLaboratoryKvk": "27376655",
+                    "analysisProcesses": [
+                        {
+                            "date": "1993-05-04",
+                            "analyticalTechnique": "AAS",
+                            "valuationMethod": "CIW",
+                            "analyses": [
+                                {
+                                    "parameter": 1267,
+                                    "unit": "ug/l",
+                                    "analysisMeasurementValue": 8.7,
+                                    "reportingLimit": 1,
+                                    "qualityControlStatus": "goedgekeurd",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+
+    gar = GAR.objects.get(bro_id="GAR000000012345")
+    assert gar.internal_id == "test_upload"
+    assert gar.gmw_bro_id == "GMW000000012345"
+    assert int(gar.tube_number) == 2
+    assert gar.pump_type == "onderwaterpomp"
+    # Field observations are read from the flat fieldResearch keys
+    assert gar.hose_reused == "nee"
+    assert gar.groundwater_level_dropped_too_much == "onbekend"
+    assert gar.field_measurements.count() == 1
+
+    lab_research = gar.laboratory_researches.get()
+    assert lab_research.laboratory_kvk_number == "27376655"
+    process = lab_research.laboratory_processes.get()
+    assert process.validation_method == "CIW"
+    assert process.laboratory_analyses.get().parameter == 1267
+
+
+def _gar_sourcedocument(hose_reused: str, analyses: list[dict], process: dict) -> dict:
+    return {
+        "objectIdAccountableParty": "test_upload",
+        "qualityControlMethod": "onbekend",
+        "gmwBroId": "GMW123456789",
+        "tubeNumber": 1,
+        "fieldResearch": {
+            "samplingDateTime": "1993-04-28T14:00:00+02:00",
+            "hoseReused": hose_reused,
+        },
+        "laboratoryAnalyses": [
+            {
+                "responsibleLaboratoryKvk": "27376655",
+                "analysisProcesses": [
+                    {"date": "1993-05-04", **process, "analyses": analyses}
+                ],
+            }
+        ],
+    }
+
+
+@pytest.mark.django_db
+def test_post_save_uploadtask_triggers_update_objects_gar(
+    organisation: Organisation,  # noqa: F811
+    tube: MonitoringTube,  # noqa: F811
+):
+    """A completed GAR replace rebuilds the GAR in BROSTAR from the delivered data."""
+    metadata = {
+        "qualityRegime": "IMBRO/A",
+        "requestReference": "BROSTAR_Request",
+        "deliveryAccountableParty": "50616641",
+    }
+    analysis_1267 = {
+        "parameter": 1267,
+        "unit": "ug/l",
+        "analysisMeasurementValue": 8.7,
+        "qualityControlStatus": "goedgekeurd",
+    }
+    analysis_284 = {
+        "parameter": 284,
+        "unit": "ug/l",
+        "analysisMeasurementValue": 54,
+        "limitSymbol": "LT",
+        "reportingLimit": 54,
+        "qualityControlStatus": "goedgekeurd",
+    }
+    UploadTask.objects.create(
+        data_owner=organisation,
+        bro_domain="GAR",
+        registration_type="GAR",
+        request_type="registration",
+        status="COMPLETED",
+        bro_id="GAR000000012345",
+        metadata=metadata,
+        sourcedocument_data=_gar_sourcedocument(
+            "nee", [analysis_1267], {"valuationMethod": "CIW"}
+        ),
+    )
+
+    # The correction form sends validationMethod and the complete analysis list
+    UploadTask.objects.create(
+        data_owner=organisation,
+        bro_domain="GAR",
+        registration_type="GAR",
+        request_type="replace",
+        status="COMPLETED",
+        bro_id="GAR000000012345",
+        metadata={**metadata, "broId": "GAR000000012345"},
+        sourcedocument_data=_gar_sourcedocument(
+            "ja", [analysis_284], {"validationMethod": "CIW"}
+        ),
+    )
+
+    gar = GAR.objects.get(bro_id="GAR000000012345")
+    assert gar.hose_reused == "ja"
+    assert gar.monitoring_tube == tube
+
+    # Only the analysis from the replace is left, not the one from before
+    process = gar.laboratory_researches.get().laboratory_processes.get()
+    assert process.validation_method == "CIW"
+    analysis = process.laboratory_analyses.get()
+    assert analysis.parameter == 284
+    assert analysis.limit_symbol == "LT"
+    assert analysis.reporting_limit == "54"
 
 
 @pytest.mark.django_db

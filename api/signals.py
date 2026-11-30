@@ -1,6 +1,8 @@
 import logging
 import os
 import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import User
 from django.db.models.signals import post_save, pre_save
@@ -22,7 +24,7 @@ BRO_ERROR_TRANSLATIONS = {
     # Dynamic error patterns with regex extraction
     "dynamic": [
         {
-            "pattern": r"De combinatie van Posities inmeten\.naam gebeurtenis \(PositionsMeasuring\.eventName\) = (.+?) op Posities inmeten\.datum gebeurtenis \(PositionsMeasuring\.eventDate\) = \((\d{4}-\d{2}-\d{2}), JJJJ-MM-DD\) is niet correct: Er is reeds een zelfde gebeurtenis op deze datum geregistreerd\.",
+            "pattern": r"De combinatie van .+?\.naam gebeurtenis \([^)]*\.eventName\) = (.+?) op .+?\.datum gebeurtenis \([^)]*\.eventDate\) = \((\d{4}-\d{2}-\d{2}), JJJJ-MM-DD\) is niet correct: Er is reeds een zelfde gebeurtenis op deze datum geregistreerd\.",
             "template": "Er is al een {eventName} geregistreerd op {eventDate}.",
             "groups": {"eventName": 1, "eventDate": 2},
         }
@@ -67,6 +69,30 @@ def translate_bro_error(error_message: str) -> str:
     return error_message
 
 
+# The BRO DatumTijd format: JJJJ-MM-DDTUU:MM:SS+UU:MM (seconds, offset in hours:minutes)
+BRO_DATETIME_PATTERN = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$"
+)
+
+
+def to_bro_datetime(value):
+    """Rewrite a datetime string to the BRO DatumTijd format in Dutch time.
+
+    The frontend sends e.g. "1993-04-28T11:00:00.000Z", which the BRO rejects.
+    Values already in the BRO format are kept as they are; values that cannot be
+    parsed or have no time zone are left unchanged.
+    """
+    if not isinstance(value, str) or BRO_DATETIME_PATTERN.match(value):
+        return value
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return value
+    if parsed.tzinfo is None:
+        return value
+    return parsed.astimezone(ZoneInfo("Europe/Amsterdam")).isoformat(timespec="seconds")
+
+
 @receiver(post_save, sender=User)
 def create_user_profile(sender, instance: User, created, **kwargs):
     """After a user accepts a nens auth client invitation, this creates a UserProfile.
@@ -97,17 +123,33 @@ def pre_save_upload_task(sender, instance: UploadTask, **kwargs):
     if instance.metadata.get("_is_raw_xml"):
         return
 
+    if instance.registration_type == "GAR":
+        field_research = instance.sourcedocument_data.get("fieldResearch") or {}
+        if "samplingDateTime" in field_research:
+            field_research["samplingDateTime"] = to_bro_datetime(
+                field_research["samplingDateTime"]
+            )
+
     is_staging = "staging" in os.getenv("NENS_AUTH_RESOURCE_SERVER_ID", "")
 
+    # Move from initially correcting, to correcting if error occurs.
+    # This way, we only apply the correction logic if the specific error occurs.
+    # The correction only works for up-to-date tubes.
     if instance.registration_type in ["GMW_Shortening", "GMW_Lengthening"]:
         for tube in instance.sourcedocument_data.get("monitoringTubes", []):
-            plain_tube_length = get_plain_tube_part_length(
-                instance.metadata.get("broId"),
-                tube.get("tubeNumber"),
-                tube.get("tubeTopPosition"),
-            )
-            if plain_tube_length is not None and not is_staging:
-                tube["plainTubePartLength"] = str(plain_tube_length)
+            if (
+                "wordt geacht gelijk te zijn aan het verschil in" in instance.bro_errors
+                or tube.get("plainTubePartLength") is None
+            ):
+                plain_tube_length = get_plain_tube_part_length(
+                    instance.metadata.get("broId"),
+                    tube.get("tubeNumber"),
+                    tube.get("tubeTopPosition"),
+                )
+                if plain_tube_length is not None and not is_staging:
+                    tube["plainTubePartLength"] = str(plain_tube_length)
+                    instance.status = "PENDING"
+                    instance.bro_errors = ""
 
     if any(
         err in instance.bro_errors
@@ -130,38 +172,67 @@ def get_plain_tube_part_length(
 ) -> float | None:
     """Fetch the plain tube part length for a given bro_id and tube_number."""
     import requests
+    from requests.adapters import HTTPAdapter
+    from urllib3.util.retry import Retry
 
-    r = requests.get(
-        f"https://api.pdok.nl/bzk/bro-gminsamenhang-karakteristieken/ogc/v1/collections/gm_gmw/items?f=json&bro_id={bro_id}",
-        timeout=5,
+    base_url = (
+        "https://api.pdok.nl/bzk/bro-gminsamenhang-karakteristieken/ogc/v1/collections"
     )
-    if r.status_code < 300:
-        features = r.json().get("features", [])
-        logger.info(f"Fetched features for bro_id {bro_id}: {features}")
-        if len(features) > 0:
-            gm_gmw_pk = features[0].get("properties", {}).get("gm_gmw_pk")
-        else:
-            gm_gmw_pk = None
+    retry = Retry(
+        total=3,
+        backoff_factor=0.5,  # waits 0.5s, 1s, 2s between attempts
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=("GET",),
+    )
 
-        if gm_gmw_pk:
-            r = requests.get(
-                f"https://api.pdok.nl/bzk/bro-gminsamenhang-karakteristieken/ogc/v1/collections/gm_gmw_monitoringtube/items?f=json&gm_gmw_fk={gm_gmw_pk}&tube_number={tube_number}",
+    try:
+        with requests.Session() as s:
+            s.mount("https://", HTTPAdapter(max_retries=retry))
+
+            r = s.get(
+                f"{base_url}/gm_gmw/items",
+                params={"f": "json", "bro_id": bro_id},
                 timeout=5,
             )
-            if r.status_code < 300:
-                features = r.json().get("features", [])
-                if len(features) == 0:
-                    return None
+            if r.status_code >= 300:
+                return None
 
-                return round(
-                    float(tube_top_position)
-                    - float(
-                        features[0].get("properties", {}).get("screen_top_position")
-                    ),
-                    3,
-                )
+            features = r.json().get("features", [])
+            logger.info(f"Fetched features for bro_id {bro_id}: {features}")
+            if not features:
+                return None
 
-    return None
+            gm_gmw_pk = features[0].get("properties", {}).get("gm_gmw_pk")
+            if not gm_gmw_pk:
+                return None
+
+            r = s.get(
+                f"{base_url}/gm_gmw_monitoringtube/items",
+                params={
+                    "f": "json",
+                    "gm_gmw_fk": gm_gmw_pk,
+                    "tube_number": tube_number,
+                },
+                timeout=5,
+            )
+            if r.status_code >= 300:
+                return None
+
+            features = r.json().get("features", [])
+            if not features:
+                return None
+
+            return round(
+                float(tube_top_position)
+                - float(features[0].get("properties", {}).get("screen_top_position")),
+                3,
+            )
+    except requests.RequestException as e:
+        logger.warning(
+            f"Failed to fetch plain tube part length for {bro_id} "
+            f"(tube {tube_number}): {e}"
+        )
+        return None
 
 
 # def poll_bro_relations(bro_id: str) -> list[str]:
