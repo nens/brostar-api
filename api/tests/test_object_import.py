@@ -101,13 +101,13 @@ def test_object_importer_download_xml(mocker, gmn_object_importer):
 @pytest.mark.django_db
 def test_download_xml_http_error(mocker, gmn_object_importer):
     # Setup
-    mock_get = mocker.patch("requests.get")
+    mock_get = mocker.patch.object(gmn_object_importer.s, "get")
     mock_response = mocker.Mock()
     mock_response.raise_for_status.side_effect = HTTPError("Error occurred")
     mock_get.return_value = mock_response
 
     # Test
-    url = "https://publieke.restservices.nl/data.xml"
+    url = "https://example.com/data.xml"
 
     # Assert that an HTTPError is raised
     with pytest.raises(HTTPError):
