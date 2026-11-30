@@ -4,6 +4,10 @@
 
 
 -   Feature [GMN]: New endpoint `uploadtasks/gmn/<bro_id>/comparison/`. Send the complete GMN; without `confirm` it returns the actions needed, with `confirm=true` it creates GMN_MeasuringPoint, GMN_TubeReference and GMN_MeasuringPointEndDate uploadtasks.
+-   Feature [Import/Upload]: Update BROSTAR to the Bronhouderportaal API v3. Using the new Oauth 2.0 authentication
+
+
+-   Discontinued: Use of API v2 tokens within the profile, and the use of the API v2. From 1 januari 2027 the v2 API will no longer be functional / available.
 
 
 ## 1.84 (2026-11-26)
