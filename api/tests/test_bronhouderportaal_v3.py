@@ -12,8 +12,10 @@ from api.bro_upload import bronhouderportaal_v3
 @pytest.fixture(autouse=True)
 def clear_token_cache():
     bronhouderportaal_v3._token_cache.clear()
+    bronhouderportaal_v3._failed_logins.clear()
     yield
     bronhouderportaal_v3._token_cache.clear()
+    bronhouderportaal_v3._failed_logins.clear()
 
 
 def _token_response(access_token, refresh_token=None, expires_in=3600):
@@ -107,8 +109,8 @@ def test_gmw_importer_uses_bearer_auth_for_bronhouderportaal():
     with (
         mock.patch.object(importer.s, "get", return_value=mock_response) as mock_get,
         mock.patch(
-            "api.bro_import.object_import.get_bearer_headers",
-            return_value={"Authorization": "Bearer test-access-token"},
+            "api.bro_upload.bronhouderportaal_v3._get_token",
+            return_value=("test-access-token", True),
         ),
     ):
         internal_id = importer.retrieve_internal_id("GMW000000068159")
@@ -117,3 +119,100 @@ def test_gmw_importer_uses_bearer_auth_for_bronhouderportaal():
     assert mock_get.call_args.kwargs["headers"] == {
         "Authorization": "Bearer test-access-token"
     }
+
+
+def _http_error_response(status_code):
+    response = mock.Mock()
+    response.status_code = status_code
+    response.ok = False
+    response.headers = {}
+    response.raise_for_status.side_effect = requests.HTTPError(
+        str(status_code), response=response
+    )
+    return response
+
+
+def test_token_request_retries_transient_errors():
+    with (
+        mock.patch(
+            "api.bro_upload.bronhouderportaal_v3.requests.post",
+            side_effect=[
+                _http_error_response(503),
+                requests.ConnectionError("boom"),
+                _token_response("access-token"),
+            ],
+        ) as mock_post,
+        mock.patch("api.bro_upload.bronhouderportaal_v3.time.sleep") as mock_sleep,
+    ):
+        token = bronhouderportaal_v3.get_access_token("token-user", "token-password")
+
+    assert token == "access-token"
+    assert mock_post.call_count == 3
+    assert mock_sleep.call_count == 2
+
+
+def test_rejected_password_grant_is_not_retried_and_fails_fast_afterwards():
+    with mock.patch(
+        "api.bro_upload.bronhouderportaal_v3.requests.post",
+        return_value=_http_error_response(401),
+    ) as mock_post:
+        for _ in range(2):
+            with pytest.raises(requests.HTTPError):
+                bronhouderportaal_v3.get_access_token("token-user", "token-password")
+
+    assert mock_post.call_count == 1
+
+
+def test_refresh_keeps_previous_refresh_token_when_omitted():
+    with mock.patch(
+        "api.bro_upload.bronhouderportaal_v3.requests.post",
+        side_effect=[
+            _token_response("a1", "refresh-token", expires_in=0),
+            _token_response("a2", None, expires_in=0),
+            _token_response("a3", None),
+        ],
+    ) as mock_post:
+        for _ in range(3):
+            bronhouderportaal_v3.get_access_token("token-user", "token-password")
+
+    assert mock_post.call_args.kwargs["data"]["refresh_token"] == "refresh-token"
+
+
+def test_send_with_bearer_renews_cached_token_on_401():
+    with mock.patch(
+        "api.bro_upload.bronhouderportaal_v3.requests.post",
+        side_effect=[
+            _token_response("revoked", "refresh-token"),
+            _token_response("renewed", "refresh-token"),
+        ],
+    ):
+        bronhouderportaal_v3.get_access_token("token-user", "token-password")
+        send = mock.Mock(
+            side_effect=[
+                SimpleNamespace(status_code=401),
+                SimpleNamespace(status_code=200),
+            ]
+        )
+        response = bronhouderportaal_v3.send_with_bearer(
+            send, "token-user", "token-password"
+        )
+
+    assert response.status_code == 200
+    assert [c.args[0]["Authorization"] for c in send.call_args_list] == [
+        "Bearer revoked",
+        "Bearer renewed",
+    ]
+
+
+def test_send_with_bearer_does_not_retry_401_for_fresh_token():
+    with mock.patch(
+        "api.bro_upload.bronhouderportaal_v3.requests.post",
+        return_value=_token_response("fresh"),
+    ):
+        send = mock.Mock(return_value=SimpleNamespace(status_code=401))
+        response = bronhouderportaal_v3.send_with_bearer(
+            send, "token-user", "token-password"
+        )
+
+    assert response.status_code == 401
+    assert send.call_count == 1

@@ -13,7 +13,7 @@ from defusedxml.ElementTree import fromstring
 from django.conf import settings
 from requests.adapters import HTTPAdapter, Retry
 
-from api.bro_upload.bronhouderportaal_v3 import get_bearer_headers
+from api.bro_upload.bronhouderportaal_v3 import send_with_bearer
 from api.models import ImportTask, Organisation
 from frd.models import (
     FRD,
@@ -452,13 +452,14 @@ class GMWObjectImporter(ObjectImporter):
     ) -> str | None:
         bronhouder_url = settings.BRONHOUDERSPORTAAL_URL
         try:
-            r = self.s.get(
-                url=f"{bronhouder_url}/api/v3/transacties/?zoekveld=broId&zoektekst={bro_id}",
-                headers=get_bearer_headers(
-                    self.data_owner.bro_user_token,
-                    self.data_owner.bro_user_password,
+            r = send_with_bearer(
+                lambda auth: self.s.get(
+                    url=f"{bronhouder_url}/api/v3/transacties/?zoekveld=broId&zoektekst={bro_id}",
+                    headers=auth,
+                    timeout=15,
                 ),
-                timeout=15,
+                self.data_owner.bro_user_token,
+                self.data_owner.bro_user_password,
             )
             # Check if the request was successful
             r.raise_for_status()

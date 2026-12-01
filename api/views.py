@@ -521,108 +521,132 @@ class UploadTaskViewSet(mixins.UserOrganizationMixin, viewsets.ModelViewSet):
         """Check the status of the upload task.
 
         **Returns**:
-            - 200 when the task was UNFINISHED and successfully checked its status
-
-            - 202 when the task was stuck on PENDING. Start the task.
-
-            - 303 when the task finished with a status of COMPLETED or FAILED
-
-            - 303 when the task was still running
-
-            - 304 when the task was UNFINISHED, but remains UNFINISHED after a check with the BRO
+            - 202 when the task was stuck on PENDING and has been restarted
+            - 202 when the task is still running
+            - 200 when the task has finished with a status of COMPLETED or FAILED
+            - 200 when an UNFINISHED task was checked with the BRO but is still processing
+            - 502 when the BRO status could not be retrieved or its response was invalid
         """
         upload_task = models.UploadTask.objects.get(uuid=uuid)
 
-        # Restart the task when its stuck on pending
         if upload_task.status == "PENDING":
             upload_task.save()
             return Response(
                 {"message": "The task has been started after being stuck on PENDING"},
-                status=status.HTTP_201_CREATED,
+                status=status.HTTP_202_ACCEPTED,
             )
 
-        # If task is still processing, return 303
         if upload_task.status == "PROCESSING":
             return Response(
                 {"message": "The task is still running"},
-                status=status.HTTP_303_SEE_OTHER,
+                status=status.HTTP_202_ACCEPTED,
             )
 
-        # If task was finished allready, return 303
         if upload_task.status in ["COMPLETED", "FAILED"]:
             return Response(
                 {
                     "message": f"The upload task has already finished with status: {upload_task.status}. Check the detail for more info."
                 },
-                status=status.HTTP_303_SEE_OTHER,
+                status=status.HTTP_200_OK,
             )
 
-        # If task failed, Check its status and return
         if upload_task.status == "UNFINISHED":
-            # Get relevant data to check status
-            delivery_url = upload_task.bro_delivery_url
-            user_profile = models.UserProfile.objects.get(user=request.user)
-            data_owner = user_profile.organisation
-            bro_username, bro_password = (
-                data_owner.bro_user_token,
-                data_owner.bro_user_password,
+            return self._check_unfinished_upload_status(upload_task, request.user)
+
+    @staticmethod
+    def _parse_delivery_info(
+        delivery_info: Any,
+    ) -> tuple[str, dict[str, Any], list[Any]] | None:
+        if not isinstance(delivery_info, dict):
+            return None
+
+        brondocuments = delivery_info.get("brondocuments")
+        if not isinstance(brondocuments, list) or not brondocuments:
+            return None
+
+        brondocument = brondocuments[0]
+        delivery_status = delivery_info.get("status")
+        document_status = (
+            brondocument.get("status") if isinstance(brondocument, dict) else None
+        )
+        errors = (
+            brondocument.get("errors", []) if isinstance(brondocument, dict) else None
+        )
+        if (
+            not isinstance(delivery_status, str)
+            or not isinstance(document_status, str)
+            or not isinstance(errors, list)
+        ):
+            return None
+
+        return delivery_status, brondocument, errors
+
+    def _check_unfinished_upload_status(
+        self, upload_task: models.UploadTask, user: User
+    ) -> Response:
+        data_owner = models.UserProfile.objects.get(user=user).organisation
+        delivery_info = utils.check_delivery_status(
+            upload_task.bro_delivery_url,
+            data_owner.bro_user_token,
+            data_owner.bro_user_password,
+        )
+        parsed_info = self._parse_delivery_info(delivery_info)
+        if parsed_info is None:
+            return self._invalid_delivery_status_response(upload_task.uuid)
+
+        delivery_status, brondocument, errors = parsed_info
+        if errors:
+            upload_task.bro_errors = errors
+            upload_task.log = "The delivery failed"
+            upload_task.status = "FAILED"
+            upload_task.save()
+            return Response(
+                {"message": "The upload failed. Check the detail page for more info."},
+                status=status.HTTP_200_OK,
             )
-            delivery_info = utils.check_delivery_status(
-                delivery_url, bro_username, bro_password
+
+        if (
+            delivery_status == "DOORGELEVERD"
+            and brondocument["status"] == "OPGENOMEN_LVBRO"
+        ):
+            bro_id = brondocument.get("broId")
+            if not bro_id:
+                return self._invalid_delivery_status_response(upload_task.uuid)
+
+            upload_task.bro_id = bro_id
+            upload_task.status = "COMPLETED"
+            upload_task.log = f"Upload geslaagd: {bro_id}"
+            upload_task.progress = 100.0
+            upload_task.save(update_fields=["bro_id", "status", "log", "progress"])
+
+            data_owner.request_count += 1
+            data_owner.save(update_fields=["request_count"])
+            return Response(
+                {
+                    "message": "The upload was succesfull and the status is now FINISHED."
+                },
+                status=status.HTTP_200_OK,
             )
-            errors = delivery_info["brondocuments"][0].get("errors", [])
 
-            # Check restuls in FAILED
-            if len(errors) > 0:
-                upload_task.bro_errors = errors
-                upload_task.log = "The delivery failed"
-                upload_task.status = "FAILED"
-                upload_task.save()
+        return Response(
+            {
+                "message": "The upload is still not completely handled in the BRO. Check the status later again."
+            },
+            status=status.HTTP_200_OK,
+        )
 
-                return Response(
-                    {
-                        "message": "The upload failed. Check the detail page for more info."
-                    },
-                    status=status.HTTP_303_SEE_OTHER,
-                )
-
-            else:
-                delivery_status = delivery_info["status"]
-                delivery_brondocument_status = delivery_info["brondocuments"][0][
-                    "status"
-                ]
-
-                # Check results in FINISHED
-                if (
-                    delivery_status == "DOORGELEVERD"
-                    and delivery_brondocument_status == "OPGENOMEN_LVBRO"
-                ):
-                    # Set BRO id to self to enable an import task based on the bro id. This keeps the data up2date in the api.
-                    upload_task.bro_id = delivery_info["brondocuments"][0]["broId"]
-                    upload_task.status = "COMPLETED"
-                    upload_task.log = f"Upload geslaagd: {upload_task.bro_id}"
-                    upload_task.progress = 100.00
-                    upload_task.save(
-                        update_fields=["bro_id", "status", "log", "progress"]
-                    )
-
-                    data_owner.request_count += 1
-                    data_owner.save(update_fields=["request_count"])
-
-                    return Response(
-                        {
-                            "message": "The upload was succesfull and the status is now FINISHED."
-                        },
-                        status=status.HTTP_200_OK,
-                    )
-                # Check remains UNFINISHED
-                else:
-                    return Response(
-                        {
-                            "message": "The upload is still not completely handled in the BRO. Check the status later again."
-                        },
-                        status=status.HTTP_304_NOT_MODIFIED,
-                    )
+    @staticmethod
+    def _invalid_delivery_status_response(upload_task_uuid: uuid.UUID) -> Response:
+        logger.warning(
+            "Could not retrieve a valid BRO delivery status for upload task %s",
+            upload_task_uuid,
+        )
+        return Response(
+            {
+                "message": "Could not retrieve a valid delivery status from the BRO. Try again later."
+            },
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
 
     @extend_schema(
         description="Returns the generated XML file for this upload task.",
