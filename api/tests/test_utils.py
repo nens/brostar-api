@@ -31,8 +31,8 @@ bulk_upload
 @pytest.fixture(autouse=True)
 def mock_bronhouderportaal_bearer_headers():
     with mock.patch(
-        "api.bro_upload.utils.get_bearer_headers",
-        return_value={"Authorization": "Bearer test-access-token"},
+        "api.bro_upload.bronhouderportaal_v3._get_token",
+        return_value=("test-access-token", True),
     ):
         yield
 

@@ -14,7 +14,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 import api.models as api_models
-from api.bro_upload.bronhouderportaal_v3 import get_bearer_headers
+from api.bro_upload.bronhouderportaal_v3 import send_with_bearer
 
 logger = logging.getLogger("general")
 
@@ -166,15 +166,15 @@ def validate_xml_file(
     session.mount("https://", adapter)
 
     try:
-        headers = {
-            **get_bearer_headers(bro_username, bro_password),
-            "Content-Type": "application/xml",
-        }
-        r = session.post(
-            url=url,
-            data=xml_file,
-            headers=headers,
-            timeout=300,  # Update as Replace GMN_StartRegistration runs out of time.
+        r = send_with_bearer(
+            lambda auth: session.post(
+                url=url,
+                data=xml_file,
+                headers={**auth, "Content-Type": "application/xml"},
+                timeout=300,  # Update as Replace GMN_StartRegistration runs out of time.
+            ),
+            bro_username,
+            bro_password,
         )
         r.raise_for_status()
         return r.json()
@@ -239,14 +239,14 @@ def create_upload_url(
     session.mount("https://", adapter)
 
     try:
-        headers = {
-            **get_bearer_headers(bro_username, bro_password),
-            "Content-Type": "application/xml",
-        }
-        r = session.post(
-            url,
-            headers=headers,
-            timeout=60,
+        r = send_with_bearer(
+            lambda auth: session.post(
+                url,
+                headers={**auth, "Content-Type": "application/xml"},
+                timeout=60,
+            ),
+            bro_username,
+            bro_password,
         )
         r.raise_for_status()
         upload_url = r.headers["Location"]
@@ -292,16 +292,16 @@ def add_xml_to_upload(
     session.mount("https://", adapter)
 
     try:
-        headers = {
-            **get_bearer_headers(bro_username, bro_password),
-            "Content-Type": "application/xml",
-        }
-        r = session.post(
-            upload_url,
-            headers=headers,
-            data=xml_file,
-            params={"filename": f"{datetime_str}_BROSTAR_request.xml"},
-            timeout=60,
+        r = send_with_bearer(
+            lambda auth: session.post(
+                upload_url,
+                headers={**auth, "Content-Type": "application/xml"},
+                data=xml_file,
+                params={"filename": f"{datetime_str}_BROSTAR_request.xml"},
+                timeout=60,
+            ),
+            bro_username,
+            bro_password,
         )
         r.raise_for_status()
         return r.headers["Location"]
@@ -330,15 +330,15 @@ def create_delivery(
     session.mount("https://", adapter)
 
     try:
-        headers = {
-            **get_bearer_headers(bro_username, bro_password),
-            "Content-Type": "application/json",
-        }
-        r = session.post(
-            deliver_url,
-            headers=headers,
-            data=json.dumps(payload),
-            timeout=60,
+        r = send_with_bearer(
+            lambda auth: session.post(
+                deliver_url,
+                headers={**auth, "Content-Type": "application/json"},
+                data=json.dumps(payload),
+                timeout=60,
+            ),
+            bro_username,
+            bro_password,
         )
         r.raise_for_status()
 
@@ -359,11 +359,10 @@ def check_delivery_status(
     session.mount("https://", adapter)
 
     try:
-        headers = get_bearer_headers(bro_username, bro_password)
-        r = session.get(
-            url=delivery_url,
-            headers=headers,
-            timeout=20,
+        r = send_with_bearer(
+            lambda auth: session.get(url=delivery_url, headers=auth, timeout=20),
+            bro_username,
+            bro_password,
         )
         r.raise_for_status()
 
