@@ -1,6 +1,6 @@
 # Changelog for BROStar API
 
-## 1.86 (unreleased)
+## 1.86 (2026-12-01)
 
 
 -   Bugfix [Upload]: Add delivery logging and make more robust.
