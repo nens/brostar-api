@@ -181,7 +181,8 @@ def validate_xml_file(
 
     except requests.exceptions.HTTPError as e:
         status = "NIET-VALIDE"
-        match r.status_code:
+        status_code = e.response.status_code if e.response is not None else None
+        match status_code:
             case 401:
                 return {
                     "status": status,
@@ -254,7 +255,8 @@ def create_upload_url(
 
     except requests.HTTPError as e:
         logger.info(e)
-        match r.status_code:
+        status_code = e.response.status_code if e.response is not None else None
+        match status_code:
             case 401:
                 return {
                     "status": "NIET-VALIDE",
@@ -306,6 +308,8 @@ def add_xml_to_upload(
 
     except requests.RequestException as e:
         logger.info(e)
+        if e.response is not None:
+            logger.info("Response body: %s", e.response.text)
         return None
 
 

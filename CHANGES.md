@@ -3,7 +3,7 @@
 ## 1.86 (unreleased)
 
 
-- Nothing changed yet.
+-   Bugfix [Upload]: Add delivery logging and make more robust.
 
 
 ## 1.85 (2026-11-30)

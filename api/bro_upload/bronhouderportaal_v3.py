@@ -35,6 +35,13 @@ def _request_token(data: dict[str, str]) -> _CachedToken:
         data=data,
         timeout=TOKEN_REQUEST_TIMEOUT,
     )
+    if not response.ok:
+        logger.error(
+            "Token request (%s) failed: %s %s",
+            data.get("grant_type"),
+            response.status_code,
+            response.text,
+        )
     response.raise_for_status()
 
     token_data = response.json()
