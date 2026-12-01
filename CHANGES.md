@@ -1,5 +1,11 @@
 # Changelog for BROStar API
 
+## 1.87 (unreleased)
+
+
+- Nothing changed yet.
+
+
 ## 1.86 (2026-12-01)
 
 
