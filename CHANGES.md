@@ -4,6 +4,7 @@
 
 
 -   Bugfix [Upload]: Add delivery logging and make more robust.
+-   Enhancement [Status]: The retrieve status from BRO has been improved in logging and handling.
 
 
 ## 1.85 (2026-11-30)

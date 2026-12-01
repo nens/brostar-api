@@ -689,15 +689,17 @@ De url van dit endpoint is als volgt opgesteld:
 
 De mogelijke responses op dit endpoint zijn:
 
--   `201 - The task has been started after being stuck on PENDING`
+-   `202 - The task has been started after being stuck on PENDING`
 
--   `303 - The task is still running`
+-   `202 - The task is still running`
 
--   `303 - The upload task has allready finished with status: {status}`
+-   `200 - The upload task has already finished with status: {status}`
 
--   `303 - The upload failed. Check the detail page for more info`
+-   `200 - The upload failed. Check the detail page for more info`
 
--   `304 - The upload is still not completely handled in the BRO. Check the status later again.`
+-   `200 - The status was checked, but the upload is still not completely handled in the BRO. Check the status later again.`
+
+-   `502 - The BRO delivery status could not be retrieved or the response was invalid. Try again later.`
 
 #### Read XML
 
