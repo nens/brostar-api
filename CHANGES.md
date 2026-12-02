@@ -3,7 +3,7 @@
 ## 1.87 (unreleased)
 
 
-- Nothing changed yet.
+-   Feature [GMW]: Comparison endpoint `uploadtasks/gmw/<bro_id>/comparison/` that compares the current state of a well with the BRO and creates registrations or corrections for the differences.
 
 
 ## 1.86 (2026-12-01)
