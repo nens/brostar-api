@@ -278,7 +278,10 @@ class TestValidateAndDeliverRawXmlTask:
             "status": "OK",
             "upload_url": "http://bro/api/v2/1234/uploads/99",
         }
-        mock_add_xml.return_value = "http://bro/api/v2/1234/uploads/99/brondocumenten/1"
+        mock_add_xml.return_value = (
+            "http://bro/api/v2/1234/uploads/99/brondocumenten/1",
+            None,
+        )
         mock_create_delivery.return_value = "http://bro/api/v2/1234/leveringen/42"
         xml_str = XML_GLD_CLOSURE_REGISTRATION.decode()
 
@@ -291,6 +294,44 @@ class TestValidateAndDeliverRawXmlTask:
         task = mock_get.return_value
         assert task.bro_delivery_url == "http://bro/api/v2/1234/leveringen/42"
         mock_delete.assert_called_once_with("key")
+
+    @mock.patch("api.tasks.validate_and_deliver_raw_xml_task.apply_async")
+    @mock.patch("api.tasks.utils.add_xml_to_upload")
+    @mock.patch("api.tasks.utils.create_upload_url")
+    @mock.patch("api.tasks.utils.validate_xml_file")
+    @mock.patch("api.tasks.api_models.UploadTask.objects.get")
+    def test_duplicate_xml_delivery_retries_with_updated_metadata(
+        self,
+        mock_get,
+        mock_validate,
+        mock_create_upload,
+        mock_add_xml,
+        mock_retry,
+    ):
+        task = self._make_task_mock()
+        task.metadata = {"_is_raw_xml": True}
+        mock_get.return_value = task
+        mock_validate.return_value = {"status": "VALIDE", "errors": []}
+        mock_create_upload.return_value = {
+            "status": "OK",
+            "upload_url": "http://bro/api/v2/1234/uploads/99",
+        }
+        detail = "Bestand request.xml is al eerder geleverd in leveringen: [6689654]."
+        mock_add_xml.return_value = (None, detail)
+
+        with (
+            mock.patch(
+                "django.core.cache.cache.get",
+                return_value=XML_GLD_CLOSURE_REGISTRATION.decode(),
+            ),
+            mock.patch("django.core.cache.cache.delete") as mock_delete,
+        ):
+            validate_and_deliver_raw_xml_task("uuid", "key")
+
+        assert task.metadata["_delivery_filename_suffix"] == 1
+        assert task.status == "PENDING"
+        mock_retry.assert_called_once_with(args=["uuid", "key"], queue="upload")
+        mock_delete.assert_not_called()
 
     @mock.patch("api.tasks.utils.validate_xml_file", side_effect=Exception("boom"))
     @mock.patch("api.tasks.api_models.UploadTask.objects.get")

@@ -3,7 +3,8 @@
 ## 1.87 (unreleased)
 
 
-- Nothing changed yet.
+-   Enhancement [Credentials]: Provide BRO-error message when trying to send a BRO-Upload with no tokens set
+-   Enhancement [UploadTask]: Automatically append ` (n)` to the requestReference if the upload was already registered by the BRO.
 
 
 ## 1.86 (2026-12-01)
