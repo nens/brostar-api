@@ -124,10 +124,7 @@ def test_deliver_xml_file_task_logs_bro_error_detail(
         "status": "OK",
         "upload_url": "http://publieke.broservices/api/v1/1234/uploads/12345",
     }
-    detail = (
-        "Bestand 20261204155207_BROSTAR_request.xml is al eerder geleverd "
-        "in leveringen: [6689654]."
-    )
+    detail = "BRO rejected the upload because the XML is invalid."
     mock_add_xml.return_value = (None, detail)
 
     result = deliver_xml_file_task(
