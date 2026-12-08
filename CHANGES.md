@@ -3,6 +3,8 @@
 ## 1.87 (unreleased)
 
 
+-   Enhancement [Credentials]: Provide BRO-error message when trying to send a BRO-Upload with no tokens set
+-   Enhancement [UploadTask]: Automatically append ` (n)` to the requestReference if the upload was already registered by the BRO.
 -   Feature [GMW]: Comparison endpoint `uploadtasks/gmw/<bro_id>/comparison/` that compares the current state of a well with the BRO and creates registrations or corrections for the differences.
 
 

@@ -282,9 +282,11 @@ def add_xml_to_upload(
     upload_url: str,
     bro_username: str,
     bro_password: str,
-) -> str:
+    filename_suffix: int = 0,
+) -> tuple[str | None, str | None]:
     """Add the XML to the upload request, which is step 2 of 3 in the upload process."""
     datetime_str = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+    suffix = f" ({filename_suffix})" if filename_suffix else ""
     upload_url = f"{upload_url}/brondocumenten"
 
     session = requests.Session()
@@ -297,20 +299,29 @@ def add_xml_to_upload(
                 upload_url,
                 headers={**auth, "Content-Type": "application/xml"},
                 data=xml_file,
-                params={"filename": f"{datetime_str}_BROSTAR_request.xml"},
+                params={"filename": f"{datetime_str}_BROSTAR_request{suffix}.xml"},
                 timeout=60,
             ),
             bro_username,
             bro_password,
         )
         r.raise_for_status()
-        return r.headers["Location"]
+        return r.headers["Location"], None
 
     except requests.RequestException as e:
         logger.info(e)
+        error_detail = None
         if e.response is not None:
             logger.info("Response body: %s", e.response.text)
-        return None
+            try:
+                response_body = e.response.json()
+            except ValueError:
+                response_body = None
+            if isinstance(response_body, dict):
+                detail = response_body.get("detail")
+                if isinstance(detail, str) and detail:
+                    error_detail = detail
+        return None, error_detail
 
 
 def create_delivery(

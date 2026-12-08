@@ -246,7 +246,10 @@ def test_add_xml_to_upload():
             "bro_user",
             "bro_pass",
         )
-        assert result == "https://www.bronhouderportaal-bro.nl/api/v2/1234/uploads/"
+        assert result == (
+            "https://www.bronhouderportaal-bro.nl/api/v2/1234/uploads/",
+            None,
+        )
 
         # Test request failure
         mock_post.side_effect = requests.exceptions.RequestException("API failure")
@@ -256,7 +259,49 @@ def test_add_xml_to_upload():
             "bro_user",
             "bro_pass",
         )
-        assert result is None
+        assert result == (None, None)
+
+
+def test_add_xml_to_upload_returns_bro_error_detail():
+    detail = (
+        "Bestand 20261204155207_BROSTAR_request.xml is al eerder geleverd "
+        "in leveringen: [6689654]."
+    )
+    response = mock.Mock()
+    response.text = f'{{"detail": "{detail}"}}'
+    response.json.return_value = {"detail": detail}
+    error = requests.exceptions.HTTPError(response=response)
+
+    with mock.patch("requests.Session.post") as mock_post:
+        mock_post.return_value.raise_for_status.side_effect = error
+
+        result = add_xml_to_upload(
+            "<xml>data</xml>",
+            "https://www.bronhouderportaal-bro.nl/api/v2/1234/uploads",
+            "bro_user",
+            "bro_pass",
+        )
+
+    assert result == (None, detail)
+
+
+def test_add_xml_to_upload_adds_copy_suffix_to_filename():
+    with mock.patch("requests.Session.post") as mock_post:
+        response = mock.Mock()
+        response.headers = {"Location": "http://bro/document/1"}
+        response.raise_for_status = mock.Mock()
+        mock_post.return_value = response
+
+        add_xml_to_upload(
+            "<xml>data</xml>",
+            "https://www.bronhouderportaal-bro.nl/api/v2/1234/uploads",
+            "bro_user",
+            "bro_pass",
+            filename_suffix=2,
+        )
+
+    filename = mock_post.call_args.kwargs["params"]["filename"]
+    assert filename.endswith("_BROSTAR_request (2).xml")
 
 
 # Test create_delivery function (mocked)
