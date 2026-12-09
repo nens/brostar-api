@@ -2,6 +2,8 @@ from django.urls import include, path
 from rest_framework import routers
 
 from . import views
+from .comparisons.gmn.views import GMNComparisonView
+from .comparisons.gmw.views import GMWComparisonView
 
 app_name = "api"
 
@@ -30,6 +32,25 @@ urlpatterns = [
         "uploadtasks/overview/",
         views.UploadTaskOverviewList.as_view(),
         name="uploadtask-overview",
+    ),
+    path(
+        "uploadtasks/xmlupload/",
+        views.RawXMLUploadView.as_view(),
+        name="uploadtask-xml-upload",
+    ),
+    path(
+        "uploadtask/correction/gld/",
+        include("api.corrections.gld.urls"),
+    ),
+    path(
+        "uploadtasks/gmn/<str:gmn_id>/comparison/",
+        GMNComparisonView.as_view(),
+        name="gmn-comparison",
+    ),
+    path(
+        "uploadtasks/gmw/<str:gmw_id>/comparison/",
+        GMWComparisonView.as_view(),
+        name="gmw-comparison",
     ),
 ]
 

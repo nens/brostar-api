@@ -12,7 +12,7 @@
   <brocom:broId>{{ metadata.broId }}</brocom:broId>
   <brocom:qualityRegime>{{ metadata.qualityRegime }}</brocom:qualityRegime>
   <correctionReason codeSpace="urn:bro:guf:CorrectionReason"
-    >{{ metadata.CorrectionReason }}</correctionReason
+    >{{ metadata.correctionReason }}</correctionReason
   >
   <sourceDocument>
     <gufcom:GUF_GeometryRealisedSurfaceInfiltration
@@ -20,8 +20,7 @@
       xmlns:gml="http://www.opengis.net/gml/3.2"
     >
       <gufcom:realisedSurfaceInfiltrationId
-        >{{ sourcedocs_data.realisedSurfaceInfiltrationId
-        }}</gufcom:realisedSurfaceInfiltrationId
+        >{{ sourcedocs_data.realisedSurfaceInfiltrationId }}</gufcom:realisedSurfaceInfiltrationId
       >
       <gufcom:geometry>
         <gml:Polygon srsName="urn:ogc:def:crs:EPSG::28992" gml:id="id_0002">

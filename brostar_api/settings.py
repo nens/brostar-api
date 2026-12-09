@@ -20,6 +20,12 @@ NENS_AUTH_RESOURCE_SERVER_ID = os.getenv(
     "NENS_AUTH_RESOURCE_SERVER_ID", default="development-resource-server-id/"
 )
 
+NENS_AUTH_APPLICATION = "BROSTAR"
+NENS_AUTH_REGION_NAME = os.getenv("NENS_AUTH_REGION_NAME")
+NENS_AUTH_ACCESS_KEY_ID = os.getenv("NENS_AUTH_ACCESS_KEY_ID")
+NENS_AUTH_SECRET_ACCESS_KEY = os.getenv("NENS_AUTH_SECRET_ACCESS_KEY")
+NENS_AUTH_USER_POOL_ID = os.getenv("NENS_AUTH_USER_POOL_ID")
+
 _debug_env = os.getenv("DEBUG", default="true")
 DATABASE_HOST = os.getenv("DATABASE_HOST", "db")
 DATABASE_USER = os.getenv("DATABASE_USER", "brostar")
@@ -30,6 +36,9 @@ _use_bro_production_env = os.getenv("USE_BRO_PRODUCTION", default="false")
 # Convert string-based environment variables to booleans.
 DEBUG = _debug_env.lower() == "true"  # default: True
 USE_BRO_PRODUCTION = _use_bro_production_env.lower() == "true"  # Default: False
+
+if not DEBUG and FIELD_ENCRYPTION_KEY.startswith("DUMMY-"):
+    raise RuntimeError("FIELD_ENCRYPTION_KEY must be configured outside development")
 
 
 TIME_ZONE = "CET"
@@ -72,7 +81,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "rest_framework_api_key",
-    "drf_yasg",
+    "drf_spectacular",
     "corsheaders",
     "django_filters",
     "encrypted_model_fields",
@@ -112,7 +121,10 @@ ROOT_URLCONF = "brostar_api.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [os.path.join(BASE_DIR, "api", "bro_upload", "templates")],
+        "DIRS": [
+            os.path.join(BASE_DIR, "templates"),
+            os.path.join(BASE_DIR, "api", "bro_upload", "templates"),
+        ],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -204,6 +216,11 @@ DATABASES = {
         "PASSWORD": DATABASE_PASSWORD,
         "HOST": DATABASE_HOST,
         "CONN_MAX_AGE": 60,
+        "CONN_HEALTH_CHECKS": True,
+        "OPTIONS": {
+            "connect_timeout": 5,
+            "options": "-c statement_timeout=90000",
+        },
     }
 }
 
@@ -252,6 +269,7 @@ USE_TZ = True
 # hosted via "whitenoise": https://whitenoise.readthedocs.io/en/latest/django.html
 STATIC_URL = "static/"
 STATIC_ROOT = "/staticfiles"
+STATICFILES_DIRS = [os.path.join(BASE_DIR, "templates", "static")]
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
@@ -275,6 +293,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # DRF configuration
 REST_FRAMEWORK = {
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 100,
     "DEFAULT_FILTER_BACKENDS": ["django_filters.rest_framework.DjangoFilterBackend"],
@@ -294,10 +313,24 @@ FILTERS_DEFAULT_FILTER_OVERRIDES = {
     },
 }
 
+SPECTACULAR_SETTINGS = {
+    "TITLE": "BROStar API",
+    "DESCRIPTION": "Simplify the data management of the BRO",
+    "VERSION": "v1",
+    "CONTACT": {"email": "servicedesk@nelen-schuurmans.nl"},
+    "LICENSE": {"name": "BSD License"},
+    "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAuthenticated"],
+}
+
 # Automatically discover tasks in Django app
 CELERY_IMPORTS = ("api.tasks",)
 
 # TODO: fix celery env settings
+# Raw XML upload limits
+RAW_XML_MAX_ZIP_MB = 250
+RAW_XML_MAX_XML_MB = 50
+RAW_XML_MAX_ZIP_ENTRIES = 100
+
 CELERY_BROKER_URL = "redis://redis:6379/0"
 # Use Redis as the result backend (required for chords)
 CELERY_RESULT_BACKEND = "redis://redis:6379/0"
@@ -327,9 +360,12 @@ if SENTRY_DSN:
 if USE_BRO_PRODUCTION:
     BRO_UITGIFTE_SERVICE_URL = "https://publiek.broservices.nl"
     BRONHOUDERSPORTAAL_URL = "https://www.bronhouderportaal-bro.nl"
+    BRONHOUDERPORTAAL_AUTH_URL = "https://mijn.geologischedienst.nl/auth/realms/tno-geologische-dienst/protocol/openid-connect/token"
 else:
     BRO_UITGIFTE_SERVICE_URL = "https://int-publiek.broservices.nl"
     BRONHOUDERSPORTAAL_URL = "https://demo.bronhouderportaal-bro.nl"
+    BRONHOUDERPORTAAL_AUTH_URL = "https://mijn.geologischedienst.nl/auth/realms/tno-geologische-dienst/protocol/openid-connect/token"
+
 
 if not DEBUG:
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"

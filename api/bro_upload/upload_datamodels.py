@@ -54,6 +54,16 @@ class UploadTaskMetadata(CamelModel):
     correction_reason: CorrectionReasonOptions | None = None
 
 
+class MoveRequestData(CamelModel):
+    """Extra data that only move requests carry next to the sourcedocument data.
+
+    The sourcedocument datamodels describe the registration/replace/insert
+    payloads; move-specific fields are validated here instead.
+    """
+
+    date_to_be_corrected: str
+
+
 class GARBulkUploadMetadata(CamelModel):
     request_reference: str
     quality_regime: QualityRegimeOptions
@@ -188,7 +198,6 @@ class GMWConstruction(CamelModel):
     ground_level_position: float | None = None
     ground_level_positioning_method: str
     monitoring_tubes: list["MonitoringTube"]
-    date_to_be_corrected: str | None = None
 
     # Newly added in GMW1.1
     geometric_data_publicly_available: str | None = None
@@ -277,8 +286,8 @@ class MonitoringTubePositions(CamelModel):
 
 
 class GMWPositions(GMWEvent):
-    well_stability: Literal["nee"] = "nee"
-    ground_level_stable: Literal["instabiel"] = "instabiel"
+    well_stability: Literal["instabiel"] = "instabiel"
+    ground_level_stable: Literal["nee"] = "nee"
     ground_level_position: float
     ground_level_positioning_method: str
     monitoring_tubes: list[MonitoringTubePositions]
@@ -513,7 +522,8 @@ class GLDAddition(CamelModel):
 
 
 class GLDClosure(CamelModel):
-    event_date: str
+    # No data required for the model
+    pass
 
 
 class FRDStartRegistration(CamelModel):
@@ -586,6 +596,11 @@ class FRDGemMeasurement(CamelModel):
     related_calculated_apparent_formation_resistance: (
         RelatedCalculatedApparentFormationResistance | None
     ) = None
+
+
+class FRDClosure(CamelModel):
+    # No data required for the model
+    pass
 
 
 class UploadTask(BaseModel):
@@ -1172,12 +1187,7 @@ class DesignLoop(CamelModel):
     design_loop_id: str
     design_loop_pos: str  # Position coordinates for LineString geometry
 
-    loop_type: DesignLoopTypeOptions | None = None  # Added: soil loop type
-
-    # Lifespan is formatted from these two fields - ISO-8601 date string
-    # Lifespan is not allowed to be present for NewLicense
-    start_date: str | None
-    end_date: str | None
+    loop_type: DesignLoopTypeOptions | None = None  # Added: soil loop type\
 
     geometry_type: Literal["Point", "LineString"] = "Point"  # Type of geometry
 
@@ -1209,7 +1219,7 @@ class DesignWell(CamelModel):
     height: float  # meters
 
     well_pos: str  # Position coordinates
-    geometry_publicly_available: PubliclyAvailableOptions
+    geometry_publicly_available: PubliclyAvailableOptions = None
 
     maximum_well_depth: float | None = None  # meters
     maximum_well_depth_publicly_available: PubliclyAvailableOptions = None
@@ -1222,7 +1232,6 @@ class DesignWell(CamelModel):
 
     @field_validator("gml_id", mode="before")
     def generate_gml_id(cls, v):
-        raise Exception(f"generating gmlid: {v}")
         if v is None or v == "":
             return f"_{uuid.uuid4()}"
         return v
@@ -1234,6 +1243,7 @@ class DesignSurfaceInfiltration(CamelModel):
     gml_id: str = Field(default_factory=lambda: f"_{uuid.uuid4()}")
     design_surface_infiltration_id: str
     design_surface_infiltration_pos: str  # Position coordinates for Polygon geometry
+    geometry_publicly_available: PubliclyAvailableOptions = None
 
     @field_validator("gml_id", mode="before")
     @classmethod
@@ -1250,13 +1260,13 @@ class EnergyCharacteristics(CamelModel):
     """
 
     # energie koude per jaar
-    energy_cold: float | None = Field(
+    energy_cold: int | None = Field(
         default=None,
         description="energie koude per jaar",
     )
 
     # energie warmte per jaar
-    energy_warm: float | None = Field(
+    energy_warm: int | None = Field(
         default=None,
         description="energie warmte per jaar",
     )
@@ -1298,27 +1308,27 @@ class EnergyCharacteristics(CamelModel):
     )
 
     # gemiddeld jaarvolume koud [0..1]
-    average_cold_water: float | None = Field(
+    average_cold_water: int | None = Field(
         default=None,
-        description="gemiddeld jaarvolume koud",
+        description="gemiddeld jaarvolume koud (m3)",
     )
 
     # gemiddeld jaarvolume warm [0..1]
-    average_warm_water: float | None = Field(
+    average_warm_water: int | None = Field(
         default=None,
-        description="gemiddeld jaarvolume warm",
+        description="gemiddeld jaarvolume warm (m3)",
     )
 
     # maximaal jaarvolume koud [0..1]
-    maximum_year_quantity_cold: float | None = Field(
+    maximum_year_quantity_cold: int | None = Field(
         default=None,
-        description="maximaal jaarvolume koud",
+        description="maximaal jaarvolume koud (m3)",
     )
 
     # maximaal jaarvolume warm [0..1]
-    maximum_year_quantity_warm: float | None = Field(
+    maximum_year_quantity_warm: int | None = Field(
         default=None,
-        description="maximaal jaarvolume warm",
+        description="maximaal jaarvolume warm (m3)",
     )
 
 
@@ -1475,6 +1485,7 @@ class RealisedScreen(CamelModel):
     realised_screen_pos: str | None = None  # For Point geometry
     segments: str | None = None  # For Curve geometry
     geometry_type: Literal["Point", "Curve"] = "Point"
+    geometry_publicly_available: PubliclyAvailableOptions = None
 
     @field_validator("gml_id", mode="before")
     @classmethod
@@ -1492,7 +1503,7 @@ class RealisedWell(CamelModel):
     height: float  # meters
     well_depth: float  # meters
     wellPos: str
-    publicly_available: PubliclyAvailableOptions = None
+    geometry_publicly_available: PubliclyAvailableOptions = None
     relative_temperature: RelativeTemperatureOptions | None = None
     validity: str | None = None  # Not allowed in ExpandRealisedInstallation
     lifespan: str | None = None  # Not allowed in ExpandRealisedInstallation
@@ -1510,6 +1521,7 @@ class RealisedSurfaceInfiltration(CamelModel):
     gml_id: str = Field(default_factory=lambda: f"_{uuid.uuid4()}")
     realised_surface_infiltration_id: str
     realised_surface_infiltration_pos: str  # Position coordinates for Polygon geometry
+    geometry_publicly_available: PubliclyAvailableOptions = None
 
     @field_validator("gml_id", mode="before")
     @classmethod
@@ -1525,8 +1537,8 @@ class GUFAddRealisedInstallation(CamelModel):
 
     realised_installation_id: str
     installation_function: InstallationFunctionOptions
-    realised_loop_pos: str  # Position coordinates
-    start_validity: str = Field(
+    realised_installation_pos: str | None = None  # Derived from the wells if empty
+    start_time: str = Field(
         ...,
         description="Can be YYYY-MM-DD (10 chars), YYYY-MM (7 chars), or YYYY (4 chars)",
     )
@@ -1534,14 +1546,30 @@ class GUFAddRealisedInstallation(CamelModel):
     realised_surface_infiltrations: list[RealisedSurfaceInfiltration] = []
     realised_wells: list[RealisedWell] = []
 
+    @model_validator(mode="after")
+    def derive_installation_pos_from_wells(self):
+        """Use the average position of the wells if no installation position is given."""
+        if self.realised_installation_pos:
+            return self
+        if not self.realised_wells:
+            raise ValueError(
+                "realised_installation_pos is required when there are no realised_wells"
+            )
+        xs = [float(well.wellPos.split()[0]) for well in self.realised_wells]
+        ys = [float(well.wellPos.split()[1]) for well in self.realised_wells]
+        x = sum(xs) / len(xs)
+        y = sum(ys) / len(ys)
+        self.realised_installation_pos = f"{x:.3f} {y:.3f}"
+        return self
 
-# Updated GUFExpandedRealisedInstallation class
-class GUFExpandedRealisedInstallation(CamelModel):
+
+# Updated GUFExpandRealisedInstallation class
+class GUFExpandRealisedInstallation(CamelModel):
     """Source document data for GUF_ExpandRealisedInstallation"""
 
     realised_installation_id: str
     installation_function: InstallationFunctionOptions
-    realised_loop_pos: str  # Position coordinates
+    realised_installation_pos: str  # Position coordinates
     start_validity: str = Field(
         ...,
         description="Can be YYYY-MM-DD (10 chars), YYYY-MM (7 chars), or YYYY (4 chars)",
@@ -1583,18 +1611,68 @@ class RealisedWellClosurePart(CamelModel):
         return v if v is not None and v != "" else f"_{uuid.uuid4()}"
 
 
+class RealisedLoopClosurePart(CamelModel):
+    """Part of realised well for closure operations"""
+
+    gml_id: str = Field(default_factory=lambda: f"_{uuid.uuid4()}")
+    realised_loop_id: str
+
+    @field_validator("gml_id", mode="before")
+    @classmethod
+    def handle_empty_gml_id(cls, v):
+        return v if v is not None and v != "" else f"_{uuid.uuid4()}"
+
+
+class RealisedSurfaceInfiltrationClosurePart(CamelModel):
+    """Part of realised well for closure operations"""
+
+    gml_id: str = Field(default_factory=lambda: f"_{uuid.uuid4()}")
+    infiltration_basin_id: str
+
+    @field_validator("gml_id", mode="before")
+    @classmethod
+    def handle_empty_gml_id(cls, v):
+        return v if v is not None and v != "" else f"_{uuid.uuid4()}"
+
+
 # Updated GUFClosureRealisedPart class
 class GUFClosureRealisedPart(CamelModel):
     """Source document data for GUF_ClosureRealisedPart"""
 
     realised_installation_id: str
     installation_function: InstallationFunctionOptions | None = None
-    well_pos: str | None = None
+    installation_pos: str | None = None
     end_time: str = Field(
         ...,
         description="Can be YYYY-MM-DD (10 chars), YYYY-MM (7 chars), or YYYY (4 chars)",
     )
     realised_wells: list[RealisedWellClosurePart] = []
+    realised_loops: list[RealisedLoopClosurePart] = []
+    realised_surface_infiltrations: list[RealisedSurfaceInfiltrationClosurePart] = []
+
+    # Add validation, only one of realised_wells, realised_loops, or realised_surface_infiltrations can be non-empty
+    @field_validator(
+        "realised_wells",
+        "realised_loops",
+        "realised_surface_infiltrations",
+        mode="after",
+    )
+    @classmethod
+    def validate_only_one_non_empty(cls, v, info: ValidationInfo):
+        non_empty_count = sum(
+            1
+            for field in [
+                "realised_wells",
+                "realised_loops",
+                "realised_surface_infiltrations",
+            ]
+            if info.data.get(field)
+        )
+        if non_empty_count > 1:
+            raise ValueError(
+                "Only one of realised_wells, realised_loops, or realised_surface_infiltrations can be non-empty"
+            )
+        return v
 
 
 class GUFClosure(CamelModel):
@@ -1631,7 +1709,9 @@ class GPDAddReport(CamelModel):
     report_id: str
     method: MethodOptions = "onbekend"
     volume_series: list[VolumeSeries]
+    temperature_in: TemperatureOptions = None
     groundwater_usage_facility_bro_id: str  # BRO-ID of GUF
+    realised_installation_id: str | None = None
 
 
 class GPDEndRegistration(CamelModel):

@@ -413,6 +413,105 @@ def test_uploadtask_view_post_valid_gld_addition_data(
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    "registration_type", ["GLD_Closure", "FRD_Closure", "GPD_EndRegistration"]
+)
+def test_uploadtask_view_post_without_sourcedocument_data(
+    api_client, user, userprofile, organisation, registration_type
+):
+    api_client.force_authenticate(user=user)
+    data = {
+        "bro_domain": registration_type[:3],
+        "project_number": "1",
+        "registration_type": registration_type,
+        "request_type": "registration",
+        "metadata": {
+            "requestReference": "test",
+            "deliveryAccountableParty": "12345678",
+            "qualityRegime": "IMBRO",
+        },
+    }
+
+    response = api_client.post("/api/uploadtasks/", data, format="json")
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["sourcedocument_data"] == {}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("registration_type", ["GLD_Closure", "GPD_EndRegistration"])
+def test_uploadtask_view_ignores_sourcedocument_data_without_fields(
+    api_client, user, userprofile, organisation, registration_type
+):
+    api_client.force_authenticate(user=user)
+    data = {
+        "bro_domain": registration_type[:3],
+        "project_number": "1",
+        "registration_type": registration_type,
+        "request_type": "registration",
+        "metadata": {
+            "requestReference": "test",
+            "deliveryAccountableParty": "12345678",
+            "qualityRegime": "IMBRO",
+        },
+        "sourcedocument_data": {"unused": "input"},
+    }
+
+    response = api_client.post("/api/uploadtasks/", data, format="json")
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["sourcedocument_data"] == {}
+
+
+def _move_upload_data(sourcedocument_data):
+    return {
+        "bro_domain": "GUF",
+        "project_number": "1",
+        "registration_type": "GUF_Closure",
+        "request_type": "move",
+        "metadata": {
+            "requestReference": "test",
+            "deliveryAccountableParty": "12345678",
+            "qualityRegime": "IMBRO",
+            "broId": "GUF000000000001",
+            "correctionReason": "eigenCorrectie",
+        },
+        "sourcedocument_data": sourcedocument_data,
+    }
+
+
+@pytest.mark.django_db
+def test_uploadtask_view_move_keeps_date_to_be_corrected(
+    api_client, user, userprofile, organisation
+):
+    """GUF data is stored via model_dump, which must not drop dateToBeCorrected."""
+    api_client.force_authenticate(user=user)
+    data = _move_upload_data(
+        {"endTime": "2024-05-01", "dateToBeCorrected": "2024-01-01"}
+    )
+
+    response = api_client.post("/api/uploadtasks/", data, format="json")
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["sourcedocument_data"] == {
+        "endTime": "2024-05-01",
+        "dateToBeCorrected": "2024-01-01",
+    }
+
+
+@pytest.mark.django_db
+def test_uploadtask_view_move_requires_date_to_be_corrected(
+    api_client, user, userprofile, organisation
+):
+    api_client.force_authenticate(user=user)
+    data = _move_upload_data({"endTime": "2024-05-01"})
+
+    response = api_client.post("/api/uploadtasks/", data, format="json")
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+@pytest.mark.django_db
 def test_uploadtask_view_post_invalid_data(api_client, user, userprofile, organisation):
     """Test posting on the uploadtasks enpoint
     Note: userprofile needs to be used as fixture for this test
@@ -480,26 +579,26 @@ def test_uploadtask_check_status(
         "api:uploadtask-check-status", kwargs={"uuid": upload_task_instance.uuid}
     )
 
-    # Check 303 response for status = PROCESSING
+    # A pending task is restarted and returns 202 Accepted.
     response = api_client.post(url)
-    assert response.status_code == status.HTTP_303_SEE_OTHER
+    assert response.status_code == status.HTTP_202_ACCEPTED
     assert upload_task_instance.log == "Starting task."
 
     # SHOULD NEVER REMAIN ON PENDING AS POST SAVE SHOULD THEN SET IT TO PROCESSING AND START A TASK.
 
-    # Check 303 response for status = COMPLETED, also triggerrs signal, so should include valid data.
+    # Finished tasks return their current state with 200 OK.
     upload_task_instance.status = "COMPLETED"
     upload_task_instance.save()
 
     response = api_client.post(url)
-    assert response.status_code == status.HTTP_303_SEE_OTHER
+    assert response.status_code == status.HTTP_200_OK
 
-    # Check 303 response for status = FAILED
+    # Failed tasks also return their current state with 200 OK.
     upload_task_instance.status = "FAILED"
     upload_task_instance.save()
 
     response = api_client.post(url)
-    assert response.status_code == status.HTTP_303_SEE_OTHER
+    assert response.status_code == status.HTTP_200_OK
 
 
 @pytest.mark.django_db
@@ -530,7 +629,7 @@ def test_uploadtask_check_status_unfinished_failed(
         "api:uploadtask-check-status", kwargs={"uuid": upload_task_instance.uuid}
     )
 
-    # Check 303 response for status = UNFINISHED -> FAILED
+    # A BRO failure updates the task and returns 200 OK.
     mock_check_delivery_status.return_value = {
         "brondocuments": [
             {
@@ -543,7 +642,7 @@ def test_uploadtask_check_status_unfinished_failed(
     }
 
     response = api_client.post(url)
-    assert response.status_code == status.HTTP_303_SEE_OTHER
+    assert response.status_code == status.HTTP_200_OK
     assert (
         response.data["message"]
         == "The upload failed. Check the detail page for more info."
@@ -607,7 +706,7 @@ def test_uploadtask_check_status_unfinished_complete(
     upload_task_instance.status = "UNFINISHED"
     upload_task_instance.save()
 
-    # Check 200 response for status = UNFINISHED -> UNFINISHED
+    # A successful status check that remains unfinished is still a 200 response.
     mock_check_delivery_status.return_value = {
         "brondocuments": [
             {
@@ -620,4 +719,70 @@ def test_uploadtask_check_status_unfinished_complete(
     }
 
     response = api_client.post(url)
-    assert response.status_code == status.HTTP_304_NOT_MODIFIED
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["message"] == (
+        "The upload is still not completely handled in the BRO. "
+        "Check the status later again."
+    )
+
+
+@pytest.mark.django_db
+@patch("api.bro_upload.utils.check_delivery_status", return_value=None)
+def test_uploadtask_check_status_bro_unavailable(
+    mock_check_delivery_status, api_client, user, userprofile, organisation
+):
+    api_client.force_authenticate(user=user)
+    upload_task_instance = api_models.UploadTask.objects.create(
+        bro_domain="GMN",
+        project_number="1",
+        registration_type="GMN_StartRegistration",
+        request_type="registration",
+        metadata={},
+        sourcedocument_data={},
+        data_owner=organisation,
+        status="UNFINISHED",
+        bro_delivery_url="https://example.test/deliveries/1",
+    )
+    url = reverse(
+        "api:uploadtask-check-status", kwargs={"uuid": upload_task_instance.uuid}
+    )
+
+    response = api_client.post(url)
+
+    assert response.status_code == status.HTTP_502_BAD_GATEWAY
+    upload_task_instance.refresh_from_db()
+    assert upload_task_instance.status == "UNFINISHED"
+    mock_check_delivery_status.assert_called_once()
+
+
+@pytest.mark.django_db
+def test_uploadtask_state_view(api_client, user, userprofile, organisation):
+    """Test get on uploadtasks/state endpoint"""
+    api_client.force_authenticate(user=user)
+
+    upload_task_instance = api_models.UploadTask.objects.create(
+        bro_domain="GMN",
+        project_number="1",
+        registration_type="GMN_StartRegistration",
+        request_type="registration",
+        metadata={},
+        sourcedocument_data={},
+        data_owner=organisation,
+        bro_id="GMN1234",
+        status="UNFINISHED",
+        progress=95.0,
+        log="Check manually",
+    )
+
+    url = reverse("api:uploadtask-list")
+    print(url)
+
+    state_url = f"{url}{upload_task_instance.uuid}/state/"
+
+    response = api_client.get(state_url)
+    assert response.status_code == status.HTTP_200_OK
+    assert str(response.data["uuid"]) == str(upload_task_instance.uuid)
+    assert response.data["status"] == upload_task_instance.status
+    assert str(response.data["bro_id"]) == str(upload_task_instance.bro_id)
+    assert str(response.data["log"]) == str(upload_task_instance.log)
+    assert str(response.data["bro_errors"]) == str(upload_task_instance.bro_errors)

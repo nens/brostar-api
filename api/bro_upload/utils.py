@@ -4,8 +4,9 @@ import json
 import logging
 import zipfile
 from io import BytesIO
-from typing import Any, TypeVar
+from typing import Any
 
+import defusedxml.ElementTree as DefusedET
 import polars as pl
 import requests
 from django.conf import settings
@@ -13,6 +14,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 import api.models as api_models
+from api.bro_upload.bronhouderportaal_v3 import send_with_bearer
 
 logger = logging.getLogger("general")
 
@@ -24,8 +26,6 @@ retry_strategy = Retry(
     raise_on_status=False,
 )
 adapter = HTTPAdapter(max_retries=retry_strategy)
-
-T = TypeVar("T", bound="api_models.UploadFile")
 
 
 def simplify_validation_errors(errors: list[str]) -> dict[str, str]:
@@ -45,7 +45,7 @@ def detect_delimiter_from_content(sample: str) -> str:
         return ","
 
 
-def read_csv(file: T | bytes) -> pl.DataFrame:
+def read_csv(file: api_models.UploadFile | bytes) -> pl.DataFrame:
     if isinstance(file, bytes):
         sample = file[:2048].decode("utf-8", errors="ignore")
         delimiter = detect_delimiter_from_content(sample)
@@ -86,7 +86,7 @@ def read_csv(file: T | bytes) -> pl.DataFrame:
     raise TypeError("Unsupported file type passed to read_csv.")
 
 
-def read_excel(file: T | bytes) -> pl.DataFrame:
+def read_excel(file: api_models.UploadFile | bytes) -> pl.DataFrame:
     if isinstance(file, api_models.UploadFile):
         return pl.read_excel(
             source=file.file.path,
@@ -96,7 +96,7 @@ def read_excel(file: T | bytes) -> pl.DataFrame:
     )
 
 
-def read_zip(file_instance: T) -> pl.DataFrame:
+def read_zip(file_instance: api_models.UploadFile) -> pl.DataFrame:
     csv_files = []
     xls_files = []
     xlsx_files = []
@@ -132,7 +132,7 @@ def read_zip(file_instance: T) -> pl.DataFrame:
         return pl.concat(dfs)
 
 
-def file_to_df(file_instance: T) -> pl.DataFrame:
+def file_to_df(file_instance: api_models.UploadFile) -> pl.DataFrame:
     """Reads out csv or excel files and returns a pandas df."""
     filetype = file_instance.file.name.split(".")[-1].lower()
     if filetype == "csv":
@@ -159,26 +159,30 @@ def validate_xml_file(
     - errors
 
     """
-    url = f"{settings.BRONHOUDERSPORTAAL_URL}/api/v2/{project_number}/validatie"
+    url = f"{settings.BRONHOUDERSPORTAAL_URL}/api/v3/{project_number}/validatie"
 
     session = requests.Session()
     session.mount("http://", adapter)
     session.mount("https://", adapter)
 
     try:
-        r = session.post(
-            url=url,
-            data=xml_file,
-            headers={"Content-Type": "application/xml"},
-            auth=(bro_username, bro_password),
-            timeout=300,  # Update as Replace GMN_StartRegistration runs out of time.
+        r = send_with_bearer(
+            lambda auth: session.post(
+                url=url,
+                data=xml_file,
+                headers={**auth, "Content-Type": "application/xml"},
+                timeout=300,  # Update as Replace GMN_StartRegistration runs out of time.
+            ),
+            bro_username,
+            bro_password,
         )
         r.raise_for_status()
         return r.json()
 
     except requests.exceptions.HTTPError as e:
         status = "NIET-VALIDE"
-        match r.status_code:
+        status_code = e.response.status_code if e.response is not None else None
+        match status_code:
             case 401:
                 return {
                     "status": status,
@@ -228,18 +232,21 @@ def create_upload_url(
     - status
     - upload_url (if status is OK)
     """
-    url = f"{settings.BRONHOUDERSPORTAAL_URL}/api/v2/{project_number}/uploads"
+    url = f"{settings.BRONHOUDERSPORTAAL_URL}/api/v3/{project_number}/uploads"
 
     session = requests.Session()
     session.mount("http://", adapter)
     session.mount("https://", adapter)
 
     try:
-        r = session.post(
-            url,
-            headers={"Content-Type": "application/xml"},
-            auth=(bro_username, bro_password),
-            timeout=60,
+        r = send_with_bearer(
+            lambda auth: session.post(
+                url,
+                headers={**auth, "Content-Type": "application/xml"},
+                timeout=60,
+            ),
+            bro_username,
+            bro_password,
         )
         r.raise_for_status()
         upload_url = r.headers["Location"]
@@ -248,7 +255,8 @@ def create_upload_url(
 
     except requests.HTTPError as e:
         logger.info(e)
-        match r.status_code:
+        status_code = e.response.status_code if e.response is not None else None
+        match status_code:
             case 401:
                 return {
                     "status": "NIET-VALIDE",
@@ -274,9 +282,11 @@ def add_xml_to_upload(
     upload_url: str,
     bro_username: str,
     bro_password: str,
-) -> str:
+    filename_suffix: int = 0,
+) -> tuple[str | None, str | None]:
     """Add the XML to the upload request, which is step 2 of 3 in the upload process."""
     datetime_str = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+    suffix = f" ({filename_suffix})" if filename_suffix else ""
     upload_url = f"{upload_url}/brondocumenten"
 
     session = requests.Session()
@@ -284,20 +294,34 @@ def add_xml_to_upload(
     session.mount("https://", adapter)
 
     try:
-        r = session.post(
-            upload_url,
-            headers={"Content-Type": "application/xml"},
-            auth=(bro_username, bro_password),
-            data=xml_file,
-            params={"filename": f"{datetime_str}_BROSTAR_request.xml"},
-            timeout=60,
+        r = send_with_bearer(
+            lambda auth: session.post(
+                upload_url,
+                headers={**auth, "Content-Type": "application/xml"},
+                data=xml_file,
+                params={"filename": f"{datetime_str}_BROSTAR_request{suffix}.xml"},
+                timeout=60,
+            ),
+            bro_username,
+            bro_password,
         )
         r.raise_for_status()
-        return r.headers["Location"]
+        return r.headers["Location"], None
 
     except requests.RequestException as e:
         logger.info(e)
-        return None
+        error_detail = None
+        if e.response is not None:
+            logger.info("Response body: %s", e.response.text)
+            try:
+                response_body = e.response.json()
+            except ValueError:
+                response_body = None
+            if isinstance(response_body, dict):
+                detail = response_body.get("detail")
+                if isinstance(detail, str) and detail:
+                    error_detail = detail
+        return None, error_detail
 
 
 def create_delivery(
@@ -309,7 +333,7 @@ def create_delivery(
     payload = {"upload": int(upload_id)}
 
     deliver_url = (
-        f"{settings.BRONHOUDERSPORTAAL_URL}/api/v2/{project_number}/leveringen"
+        f"{settings.BRONHOUDERSPORTAAL_URL}/api/v3/{project_number}/leveringen"
     )
 
     session = requests.Session()
@@ -317,12 +341,15 @@ def create_delivery(
     session.mount("https://", adapter)
 
     try:
-        r = session.post(
-            deliver_url,
-            headers={"Content-type": "application/json"},
-            data=json.dumps(payload),
-            auth=(bro_username, bro_password),
-            timeout=60,
+        r = send_with_bearer(
+            lambda auth: session.post(
+                deliver_url,
+                headers={**auth, "Content-Type": "application/json"},
+                data=json.dumps(payload),
+                timeout=60,
+            ),
+            bro_username,
+            bro_password,
         )
         r.raise_for_status()
 
@@ -335,7 +362,7 @@ def create_delivery(
 
 def check_delivery_status(
     delivery_url: str, bro_username: str, bro_password: str
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     """Checks the Delivery info. Step 4 of 4 in the upload process."""
 
     session = requests.Session()
@@ -343,17 +370,78 @@ def check_delivery_status(
     session.mount("https://", adapter)
 
     try:
-        r = session.get(
-            url=delivery_url,
-            auth=(bro_username, bro_password),
-            timeout=20,
+        r = send_with_bearer(
+            lambda auth: session.get(url=delivery_url, headers=auth, timeout=20),
+            bro_username,
+            bro_password,
         )
+        r.raise_for_status()
 
         return r.json()
 
     except requests.RequestException as e:
         logger.info(e)
         return None
+
+
+_ROOT_TAG_TO_REQUEST_TYPE: dict[str, str] = {
+    "registrationRequest": "registration",
+    "replaceRequest": "replace",
+    "insertRequest": "insert",
+    "moveRequest": "move",
+    "deleteRequest": "delete",
+}
+
+
+def parse_raw_xml_metadata(xml_bytes: bytes) -> dict[str, str]:
+    """Safely parse a BRO XML file and extract request_type, registration_type, and bro_domain.
+
+    Uses defusedxml to prevent XXE attacks. Only reads the root element and the
+    first child of <sourceDocument> — no deeper parsing.
+
+    Raises:
+        ValueError: if the XML cannot be parsed or the expected structure is missing.
+    """
+    try:
+        root = DefusedET.fromstring(xml_bytes)
+    except Exception as e:
+        raise ValueError(f"XML parse error: {e}") from e
+
+    local_root = root.tag.split("}")[-1] if "}" in root.tag else root.tag
+    request_type = _ROOT_TAG_TO_REQUEST_TYPE.get(local_root)
+    if request_type is None:
+        raise ValueError(f"Unrecognised root element: {local_root!r}")
+
+    # Find <sourceDocument> (may have a namespace prefix)
+    source_doc = None
+    for child in root:
+        local_tag = child.tag.split("}")[-1] if "}" in child.tag else child.tag
+        if local_tag == "sourceDocument":
+            source_doc = child
+            break
+
+    if source_doc is None:
+        raise ValueError("No <sourceDocument> element found")
+
+    first_child = next(iter(source_doc), None)
+    if first_child is None:
+        raise ValueError("<sourceDocument> has no children")
+
+    local_child = (
+        first_child.tag.split("}")[-1] if "}" in first_child.tag else first_child.tag
+    )
+    registration_type = local_child
+    bro_domain = (
+        registration_type.split("_")[0]
+        if "_" in registration_type
+        else registration_type
+    )
+
+    return {
+        "request_type": request_type,
+        "registration_type": registration_type,
+        "bro_domain": bro_domain,
+    }
 
 
 def include_delivery_responsible_party(

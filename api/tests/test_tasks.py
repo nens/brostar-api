@@ -12,14 +12,21 @@ from api.tasks import (
 @mock.patch("api.bro_upload.object_upload.XMLGenerator.create_xml_file")
 def test_validate_xml_file_task_valid(mock_create, mock_validate, mock_get):
     mock_instance = mock.Mock()
+    mock_instance.data_owner.bro_user_token = "user"
+    mock_instance.data_owner.bro_user_password = "pass"
     mock_get.return_value = mock_instance
 
     mock_validate.return_value = {"status": "VALIDE"}
     mock_create.return_value = "<xml>data</xml>"
 
-    result = validate_xml_file_task("uuid", "user", "pass")
+    _ = validate_xml_file_task("uuid")
 
-    assert result["bro_username"] == "user"
+    mock_validate.assert_called_once_with(
+        "<xml>data</xml>",
+        "user",
+        "pass",
+        mock_instance.project_number,
+    )
     assert mock_instance.save.called
 
 
@@ -47,7 +54,7 @@ def test_deliver_xml_file_task(
         "Location": "https://www.bronhouderportaal-bro.nl/api/v2/1234/uploads/"
     }
     mock_response.raise_for_status = mock.Mock()
-    mock_add_xml.return_value = mock_response
+    mock_add_xml.return_value = (mock_response, None)
     mock_create_delivery.return_value = "delivery_url"
 
     context = {
@@ -60,6 +67,80 @@ def test_deliver_xml_file_task(
 
     assert result["delivery_url"] == "delivery_url"
     assert mock_instance.save.called
+
+
+@mock.patch("api.tasks.api_models.UploadTask.objects.get")
+@mock.patch("api.tasks.utils.create_upload_url")
+@mock.patch("api.tasks.utils.add_xml_to_upload")
+@mock.patch("api.bro_upload.object_upload.XMLGenerator.create_xml_file")
+def test_deliver_xml_file_task_retries_duplicate_with_updated_metadata(
+    mock_create_xml,
+    mock_add_xml,
+    mock_create_upload_url,
+    mock_get,
+):
+    mock_instance = mock.Mock()
+    mock_instance.metadata = {}
+    mock_get.return_value = mock_instance
+    mock_create_xml.return_value = "<xml>data</xml>"
+    mock_create_upload_url.return_value = {
+        "status": "OK",
+        "upload_url": "http://publieke.broservices/api/v1/1234/uploads/12345",
+    }
+    detail = "Bestand request.xml is al eerder geleverd in leveringen: [6689654]."
+    mock_add_xml.return_value = (None, detail)
+
+    result = deliver_xml_file_task({"upload_task_instance_uuid": "uuid"})
+
+    assert result is None
+    assert mock_instance.metadata["_delivery_filename_suffix"] == 1
+    assert mock_instance.status == "PENDING"
+    mock_instance.save.assert_called_once_with(
+        update_fields=["metadata", "status", "log"]
+    )
+    mock_add_xml.assert_called_once_with(
+        "<xml>data</xml>",
+        "http://publieke.broservices/api/v1/1234/uploads/12345",
+        mock_instance.data_owner.bro_user_token,
+        mock_instance.data_owner.bro_user_password,
+        filename_suffix=0,
+    )
+
+
+@mock.patch("api.tasks.api_models.UploadTask.objects.get")
+@mock.patch("api.tasks.utils.create_upload_url")
+@mock.patch("api.tasks.utils.add_xml_to_upload")
+@mock.patch("api.bro_upload.object_upload.XMLGenerator.create_xml_file")
+def test_deliver_xml_file_task_logs_bro_error_detail(
+    mock_create_xml,
+    mock_add_xml,
+    mock_create_upload_url,
+    mock_get,
+):
+    mock_instance = mock.Mock()
+    mock_get.return_value = mock_instance
+    mock_create_xml.return_value = "<xml>data</xml>"
+    mock_create_upload_url.return_value = {
+        "status": "OK",
+        "upload_url": "http://publieke.broservices/api/v1/1234/uploads/12345",
+    }
+    detail = "BRO rejected the upload because the XML is invalid."
+    mock_add_xml.return_value = (None, detail)
+
+    result = deliver_xml_file_task(
+        {
+            "upload_task_instance_uuid": "uuid",
+            "xml_file": "<xml>",
+            "bro_username": "user",
+            "bro_password": "pass",
+        }
+    )
+
+    assert result is None
+    assert mock_instance.status == "FAILED"
+    assert mock_instance.log == (
+        f"Het XML-bestand kon niet aan de levering worden toegevoegd. Reden: {detail}"
+    )
 
 
 @mock.patch("api.tasks.utils.check_delivery_status")

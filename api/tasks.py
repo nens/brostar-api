@@ -19,14 +19,44 @@ logger = logging.getLogger("general")
 
 logger = getLogger(__name__)
 
+DUPLICATE_DELIVERY_FILENAME_SUFFIX = "_delivery_filename_suffix"
+
+
+def _xml_upload_failure_message(error_detail: str | None) -> str:
+    message = "Het XML-bestand kon niet aan de levering worden toegevoegd."
+    if error_detail:
+        message = f"{message} Reden: {error_detail}"
+    return message
+
+
+def _prepare_duplicate_delivery_retry(
+    upload_task: api_models.UploadTask, error_detail: str | None
+) -> bool:
+    if not error_detail or "is al eerder geleverd in leveringen:" not in error_detail:
+        return False
+
+    current_suffix = upload_task.metadata.get(DUPLICATE_DELIVERY_FILENAME_SUFFIX, 0)
+    if not isinstance(current_suffix, int) or current_suffix < 0:
+        current_suffix = 0
+
+    upload_task.metadata[DUPLICATE_DELIVERY_FILENAME_SUFFIX] = current_suffix + 1
+    upload_task.status = "PENDING"
+    upload_task.log = (
+        "Het bestand is al eerder geleverd. De levering wordt opnieuw geprobeerd "
+        "met een aangepaste bestandsnaam."
+    )
+    upload_task.save(update_fields=["metadata", "status", "log"])
+    return True
+
 
 @shared_task(queue="upload")
-def validate_xml_file_task(
-    upload_task_instance_uuid: str, bro_username: str, bro_password: str
-):
+def validate_xml_file_task(upload_task_instance_uuid: str):
     upload_task_instance = api_models.UploadTask.objects.get(
         uuid=upload_task_instance_uuid
     )
+    bro_username = upload_task_instance.data_owner.bro_user_token
+    bro_password = upload_task_instance.data_owner.bro_user_password
+
     generator = XMLGenerator(
         upload_task_instance.registration_type,
         upload_task_instance.request_type,
@@ -54,8 +84,6 @@ def validate_xml_file_task(
 
     context = {
         "upload_task_instance_uuid": upload_task_instance_uuid,
-        "bro_password": bro_password,
-        "bro_username": bro_username,
     }
 
     if validation_response["status"] != "VALIDE" and validation_response["errors"] != [
@@ -91,8 +119,15 @@ def deliver_xml_file_task(context):
     upload_task_instance = api_models.UploadTask.objects.get(
         uuid=context["upload_task_instance_uuid"]
     )
-    bro_username = context["bro_username"]
-    bro_password = context["bro_password"]
+    bro_username = upload_task_instance.data_owner.bro_user_token
+    bro_password = upload_task_instance.data_owner.bro_user_password
+    if not bro_username or not bro_password:
+        upload_task_instance.status = "FAILED"
+        upload_task_instance.bro_errors = (
+            '["BRO Tokens niet opgegeven in de profiel pagina"]'
+        )
+        upload_task_instance.save(update_fields=["status", "bro_errors"])
+        return None
 
     upload = utils.create_upload_url(
         bro_username,
@@ -120,22 +155,25 @@ def deliver_xml_file_task(context):
         return None
 
     upload_url = upload["upload_url"]
-    succes = utils.add_xml_to_upload(
+    upload_location, error_detail = utils.add_xml_to_upload(
         xml,
         upload_url,
         bro_username,
         bro_password,
+        filename_suffix=upload_task_instance.metadata.get(
+            DUPLICATE_DELIVERY_FILENAME_SUFFIX, 0
+        ),
     )
 
     # Clean up memory
     del generator
     del xml
 
-    if not succes:
+    if not upload_location:
+        if _prepare_duplicate_delivery_retry(upload_task_instance, error_detail):
+            return None
         upload_task_instance.status = "FAILED"
-        upload_task_instance.log = (
-            "Error tijdens het toevoegen van het XML bestand aan de upload"
-        )
+        upload_task_instance.log = _xml_upload_failure_message(error_detail)
         upload_task_instance.save(update_fields=["status", "log"])
         return None
 
@@ -174,8 +212,10 @@ def check_delivery_status_task(self, context):
     upload_task_instance = api_models.UploadTask.objects.get(
         uuid=context["upload_task_instance_uuid"]
     )
+    bro_username = upload_task_instance.data_owner.bro_user_token
+    bro_password = upload_task_instance.data_owner.bro_user_password
     delivery_info = utils.check_delivery_status(
-        context["delivery_url"], context["bro_username"], context["bro_password"]
+        context["delivery_url"], bro_username, bro_password
     )
     errors = delivery_info["brondocuments"][0]["errors"]
 
@@ -285,8 +325,6 @@ def handle_task_error(request, exc, traceback, upload_task_instance_uuid, step_n
 
 def upload_task(
     upload_task_instance_uuid: str,
-    bro_username: str,
-    bro_password: str,
 ) -> None:
     """Celery chain that:
 
@@ -305,7 +343,7 @@ def upload_task(
 
     # Add error handling to each task using .on_error()
     workflow = chain(
-        validate_xml_file_task.s(upload_task_instance_uuid, bro_username, bro_password)
+        validate_xml_file_task.s(upload_task_instance_uuid)
         .set(queue="upload")
         .on_error(handle_task_error.s(upload_task_instance_uuid, "validate_xml")),
         deliver_xml_file_task.s()
@@ -316,6 +354,117 @@ def upload_task(
         .on_error(handle_task_error.s(upload_task_instance_uuid, "check_delivery")),
     )
     workflow.apply_async(queue="upload")
+
+
+@shared_task(queue="upload")
+def validate_and_deliver_raw_xml_task(
+    upload_task_uuid: str,
+    cache_key: str,
+) -> None:
+    """Validate and deliver a raw XML file directly to the BRO, bypassing template generation.
+
+    Reads the XML string from Django's cache (keyed by cache_key), forwards it to
+    BRO's validation and delivery services, and chains into the standard
+    check_delivery_status_task.  The cache entry is always deleted when this task
+    finishes, whether it succeeds or fails.
+    """
+    from django.core.cache import cache
+
+    upload_task = api_models.UploadTask.objects.get(uuid=upload_task_uuid)
+    bro_username = upload_task.data_owner.bro_user_token
+    bro_password = upload_task.data_owner.bro_user_password
+
+    xml_string = cache.get(cache_key)
+    if xml_string is None:
+        upload_task.status = "FAILED"
+        upload_task.log = (
+            "XML data is verlopen of niet gevonden. Upload het bestand opnieuw."
+        )
+        upload_task.save(update_fields=["status", "log"])
+        return
+
+    retry_scheduled = False
+    try:
+        validation_response = utils.validate_xml_file(
+            xml_string,
+            bro_username,
+            bro_password,
+            upload_task.project_number,
+        )
+
+        if validation_response["status"] != "VALIDE" and validation_response.get(
+            "errors"
+        ) != ["U bent niet als dataleverancier van dit object geregistreerd."]:
+            upload_task.status = "FAILED"
+            upload_task.progress = 50.0
+            upload_task.log = "XML is niet geldig"
+            upload_task.bro_errors = str(validation_response.get("errors", []))
+            upload_task.save(update_fields=["status", "progress", "log", "bro_errors"])
+            return
+
+        if validation_response.get("errors") == [
+            "U bent niet als dataleverancier van dit object geregistreerd."
+        ]:
+            upload_task.bro_errors = str(validation_response.get("errors", []))
+
+        upload_task.progress = 50.0
+        upload_task.log = "XML is succesvol gevalideerd"
+        upload_task.save(update_fields=["progress", "log", "bro_errors"])
+
+        upload = utils.create_upload_url(
+            bro_username, bro_password, upload_task.project_number
+        )
+        if upload["status"] != "OK":
+            upload_task.status = "FAILED"
+            upload_task.log = f"Error tijdens het maken van de upload URL: {upload.get('errors', 'Unknown error')}"
+            upload_task.save(update_fields=["status", "log"])
+            return
+
+        upload_url = upload["upload_url"]
+        upload_location, error_detail = utils.add_xml_to_upload(
+            xml_string,
+            upload_url,
+            bro_username,
+            bro_password,
+            filename_suffix=upload_task.metadata.get(
+                DUPLICATE_DELIVERY_FILENAME_SUFFIX, 0
+            ),
+        )
+        if not upload_location:
+            if _prepare_duplicate_delivery_retry(upload_task, error_detail):
+                validate_and_deliver_raw_xml_task.apply_async(
+                    args=[upload_task_uuid, cache_key], queue="upload"
+                )
+                retry_scheduled = True
+                return
+            upload_task.status = "FAILED"
+            upload_task.log = _xml_upload_failure_message(error_detail)
+            upload_task.save(update_fields=["status", "log"])
+            return
+
+        delivery_url = utils.create_delivery(
+            upload_url, bro_username, bro_password, upload_task.project_number
+        )
+        upload_task.bro_delivery_url = delivery_url
+        upload_task.progress = 75.0
+        upload_task.log = "XML aangeleverd."
+        upload_task.save(update_fields=["progress", "log", "bro_delivery_url"])
+
+        context = {
+            "upload_task_instance_uuid": upload_task_uuid,
+            "delivery_url": delivery_url,
+        }
+        check_delivery_status_task.apply_async(args=[context], queue="upload")
+
+    except Exception as e:
+        logger.exception(f"Unexpected error in validate_and_deliver_raw_xml_task: {e}")
+        upload_task.status = "FAILED"
+        upload_task.log = f"Onverwachte fout: {e}"
+        upload_task.save(update_fields=["status", "log"])
+
+    finally:
+        if not retry_scheduled:
+            cache.delete(cache_key)
 
 
 @shared_task(queue="upload")

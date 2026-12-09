@@ -1,15 +1,111 @@
 # Changelog for BROStar API
 
-## 1.77 (unreleased)
+## 1.87 (unreleased)
 
 
+-   Enhancement [Credentials]: Provide BRO-error message when trying to send a BRO-Upload with no tokens set
+-   Enhancement [UploadTask]: Automatically append ` (n)` to the requestReference if the upload was already registered by the BRO.
+-   Feature [GMW]: Comparison endpoint `uploadtasks/gmw/<bro_id>/comparison/` that compares the current state of a well with the BRO and creates registrations or corrections for the differences.
+
+
+## 1.86 (2026-12-01)
+
+
+-   Bugfix [Upload]: Add delivery logging and make more robust.
+-   Enhancement [Status]: The retrieve status from BRO has been improved in logging and handling.
+
+
+## 1.85 (2026-11-30)
+
+
+-   Feature [GMN]: New endpoint `uploadtasks/gmn/<bro_id>/comparison/`. Send the complete GMN; without `confirm` it returns the actions needed, with `confirm=true` it creates GMN_MeasuringPoint, GMN_TubeReference and GMN_MeasuringPointEndDate uploadtasks.
+-   Feature [Import/Upload]: Update BROSTAR to the Bronhouderportaal API v3. Using the new Oauth 2.0 authentication
+
+
+-   Discontinued: Use of API v2 tokens within the profile, and the use of the API v2. From 1 januari 2027 the v2 API will no longer be functional / available.
+
+
+## 1.84 (2026-11-26)
+
+
+-   Enhancement [Queries]: Updated the way 'monitoring_tube' is used for GMN MonitoringPoint and FRD objects, for both the admin and API filters. Increasing performance.
+
+
+## 1.83 (2026-11-23)
+
+
+-   Bugfix [Templates]: Correct many templates in style and variable naming
+-   Enhancement [Automation]: TubeLength determination only triggers on faulty first attempt.
+            PDOK uses most recent state, cannot be used for inserts of old events.
+-   Enhancement [Datamodels]: Add MoveData model, to add date_to_be_corrected to sourcedocument data
+-   Bugfix [Templates]: GAR valuationMethod is also read from validationMethod; empty valuationMethod and analyticalTechnique now get a codeSpace (fixes XSD error on GAR corrections)
+-   Bugfix [UploadTasks]: GAR samplingDateTime is rewritten to the BRO format in Dutch time (e.g. 1993-04-28T11:00:00.000Z becomes 1993-04-28T13:00:00+02:00); values already in the BRO format are kept
+-   Bugfix [Import]: GAR import now keeps colours, reporting limits and values with a limit symbol
+-   Bugfix [UploadTasks]: a successful GAR registration now creates the GAR object, linked to its monitoring tube
+-   Enhancement [UploadTasks]: a successful GAR replace updates the GAR object in BROSTAR
+-   Enhancement [GAR]: new field internal_id on GAR for the objectIdAccountableParty
+
+
+## 1.82 (2026-11-11)
+
+
+-   Bugfix [UploadTasks]: fix empty sourcedocument_data for GLDClosure, FRDClosure and GPDEndRegistration
+-   Enhancement [Errors]: Update BRO-Event dynamic translation to include all GMW-Events
+
+
+## 1.81 (2026-11-05)
+
+
+-   Bugfix [Templates]: Improve FRD GEM Measurement templates.
+-   Enhancement [Errors]: Translate BRO-errors to more human readable output.
+-   Enhancement [UploadTasks]: auto-correction to insert for FRD messages
+-   Enhancement [Corrections]: improve speed of corrections for GLD-measurements
+-   Feature [BRO-Delivery]: Bump to Bronhouderportaal V3
+
+
+## 1.80 (2026-10-29)
+
+
+-   Feature [Corrections]: Add GLD correction endpoints to correct measurements or the procedure of an existing observation with a single request
+
+
+## 1.79 (2026-10-27)
+
+
+-   Bugfix [Templates]: Correct the order of the GMW-ElectrodeStatus template
+-   Bugfix [Templates]: Finalize and improve GPD templates
+-   Enhancement [Uploadtask]: Add state view for easy, low-usage polling of uploadtask status
+-   Enhancement [HistoryView]: Add a view that shows all of the messages send for GMN and GMW
+
+
+## 1.78 (2026-08-24)
+
+
+-   Bugfix [GAR-Import]: Proces passed as tuple, now as instance
+-   Chore [Type-Hinting]: Fix multiple incorrect type-hints
+-   Chore [Dependencies]: Update versioning of dependencies
+-   Rework [Swagger]: Move from drf-yasg to drf-spectacular
+
+
+## 1.77 (2026-07-24)
+
+-   Feat [UploadTasks]: Add the option to deliver XMLs based on files.
 -   Feat [ObjectImport]: Made it possible to create individual imports through objectimporttasks
+-   Feat [Invites]: Move to new nens-auth-client and adjust its template
 -   Enhancement [ImportTasks]: Convert to celery tasks, for faster handling
+-   Enhancement [GUF]: Correct GUF_Height Templates
+-   Enhancement [GUF]: Correct GUF_ClosureRealisedPart Templates
+-   Enhancement [GUF]: Correct GUF_StartRegistration Templates
+-   Enhancement [GUF]: Correct GUF_NewLicence Templates
+-   Enhancement [GUF]: Correct GUF_AddRealisedInstallation Templates
+-   Enhancement [GUF]: Correct GUF_ExpandRealisedInstallation Templates
+-   Enhancement [GUF]: Correct GUF_WellFunction Templates
 -   Bugfix [Import]: The most recent tube top was shown within the GMW_Construction, instead of the original.
--   Bugfix [Upload]: improve NewLicense template
+-   Bugfix [Upload]: improve NewLicence template
 -   Bugfix [Datamodels]: correct designWell
 -   Bugfix [Datamodels]: remove two unused items from GMN_MeasuringPointEndDate
 -   QOL [Import]: Round to 2 digits for import progress
+
 
 ## 1.76 (2026-07-07)
 

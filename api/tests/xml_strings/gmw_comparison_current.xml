@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dispatchDataResponse xmlns="http://www.broservices.nl/xsd/dsgmw/1.1" xmlns:brocom="http://www.broservices.nl/xsd/brocommon/3.0" xmlns:gmwcommon="http://www.broservices.nl/xsd/gmwcommon/1.1" xmlns:gml="http://www.opengis.net/gml/3.2">
+  <brocom:responseType>dispatch</brocom:responseType>
+  <brocom:requestReference>-</brocom:requestReference>
+  <dispatchDocument>
+    <GMW_PO gml:id="BRO_0003">
+      <brocom:broId>GMW000000099999</brocom:broId>
+      <brocom:deliveryAccountableParty>27376655</brocom:deliveryAccountableParty>
+      <brocom:qualityRegime>IMBRO</brocom:qualityRegime>
+      <deliveryContext codeSpace="urn:bro:gmw:DeliveryContext">publiekeTaak</deliveryContext>
+      <constructionStandard codeSpace="urn:bro:gmw:ConstructionStandard">onbekend</constructionStandard>
+      <initialFunction codeSpace="urn:bro:gmw:InitialFunction">stand</initialFunction>
+      <removed>nee</removed>
+      <numberOfMonitoringTubes>2</numberOfMonitoringTubes>
+      <groundLevelStable>nee</groundLevelStable>
+      <wellStability codeSpace="urn:bro:gmw:WellStability">stabielNAP</wellStability>
+      <wellCode>TEST-PUT-1</wellCode>
+      <owner>22222222</owner>
+      <wellHeadProtector codeSpace="urn:bro:gmw:WellHeadProtector">pot</wellHeadProtector>
+      <deliveredLocation>
+        <gmwcommon:location srsName="urn:ogc:def:crs:EPSG::28992" gml:id="BRO_0001">
+          <gml:pos>155000.000 463000.000</gml:pos>
+        </gmwcommon:location>
+        <gmwcommon:horizontalPositioningMethod codeSpace="urn:bro:gmw:HorizontalPositioningMethod">RTKGPS0tot2cm</gmwcommon:horizontalPositioningMethod>
+      </deliveredLocation>
+      <deliveredVerticalPosition>
+        <gmwcommon:localVerticalReferencePoint codeSpace="urn:bro:gmw:LocalVerticalReferencePoint">NAP</gmwcommon:localVerticalReferencePoint>
+        <gmwcommon:offset uom="m">0.000</gmwcommon:offset>
+        <gmwcommon:verticalDatum codeSpace="urn:bro:gmw:VerticalDatum">NAP</gmwcommon:verticalDatum>
+        <gmwcommon:groundLevelPosition uom="m">1.480</gmwcommon:groundLevelPosition>
+        <gmwcommon:groundLevelPositioningMethod codeSpace="urn:bro:gmw:GroundLevelPositioningMethod">RTKGPS0tot4cm</gmwcommon:groundLevelPositioningMethod>
+      </deliveredVerticalPosition>
+      <wellHistory>
+        <wellConstructionDate>
+          <brocom:date>2015-03-02</brocom:date>
+        </wellConstructionDate>
+        <intermediateEvent>
+          <eventName codeSpace="urn:bro:gmw:EventName">nieuweInmetingPosities</eventName>
+          <eventDate><brocom:date>2017-05-10</brocom:date></eventDate>
+        </intermediateEvent>
+        <intermediateEvent>
+          <eventName codeSpace="urn:bro:gmw:EventName">nieuweInmetingMaaiveld</eventName>
+          <eventDate><brocom:date>2018-05-14</brocom:date></eventDate>
+        </intermediateEvent>
+        <intermediateEvent>
+          <eventName codeSpace="urn:bro:gmw:EventName">maaiveldVerlegd</eventName>
+          <eventDate><brocom:date>2019-06-12</brocom:date></eventDate>
+        </intermediateEvent>
+        <intermediateEvent>
+          <eventName codeSpace="urn:bro:gmw:EventName">buisOpgelengd</eventName>
+          <eventDate><brocom:date>2019-06-12</brocom:date></eventDate>
+        </intermediateEvent>
+        <intermediateEvent>
+          <eventName codeSpace="urn:bro:gmw:EventName">buisstatusVeranderd</eventName>
+          <eventDate><brocom:date>2021-08-03</brocom:date></eventDate>
+        </intermediateEvent>
+        <intermediateEvent>
+          <eventName codeSpace="urn:bro:gmw:EventName">eigenaarVeranderd</eventName>
+          <eventDate><brocom:date>2022-01-01</brocom:date></eventDate>
+        </intermediateEvent>
+        <intermediateEvent>
+          <eventName codeSpace="urn:bro:gmw:EventName">beschermconstructieVeranderd</eventName>
+          <eventDate><brocom:yearMonth>2023-04</brocom:yearMonth></eventDate>
+        </intermediateEvent>
+      </wellHistory>
+      <monitoringTube>
+        <tubeNumber>1</tubeNumber>
+        <tubeType codeSpace="urn:bro:gmw:TubeType">standaardbuis</tubeType>
+        <tubeStatus codeSpace="urn:bro:gmw:TubeStatus">gebruiksklaar</tubeStatus>
+        <tubeTopPosition uom="m">2.280</tubeTopPosition>
+        <tubeTopPositioningMethod codeSpace="urn:bro:gmw:TubeTopPositioningMethod">RTKGPS0tot4cm</tubeTopPositioningMethod>
+        <tubePartInserted>nee</tubePartInserted>
+        <screen>
+          <screenLength uom="m">1.000</screenLength>
+          <screenTopPosition uom="m">-8.220</screenTopPosition>
+          <screenBottomPosition uom="m">-9.220</screenBottomPosition>
+        </screen>
+        <plainTubePart>
+          <gmwcommon:plainTubePartLength uom="m">10.500</gmwcommon:plainTubePartLength>
+        </plainTubePart>
+      </monitoringTube>
+      <monitoringTube>
+        <tubeNumber>2</tubeNumber>
+        <tubeType codeSpace="urn:bro:gmw:TubeType">standaardbuis</tubeType>
+        <tubeStatus codeSpace="urn:bro:gmw:TubeStatus">beperktGebruiksklaar</tubeStatus>
+        <tubeTopPosition uom="m">2.350</tubeTopPosition>
+        <tubeTopPositioningMethod codeSpace="urn:bro:gmw:TubeTopPositioningMethod">RTKGPS0tot4cm</tubeTopPositioningMethod>
+        <tubePartInserted>nee</tubePartInserted>
+        <screen>
+          <screenLength uom="m">1.000</screenLength>
+          <screenTopPosition uom="m">-18.150</screenTopPosition>
+          <screenBottomPosition uom="m">-19.150</screenBottomPosition>
+        </screen>
+        <plainTubePart>
+          <gmwcommon:plainTubePartLength uom="m">20.500</gmwcommon:plainTubePartLength>
+        </plainTubePart>
+      </monitoringTube>
+      <survey>
+        <gmwcommon:Survey>
+          <gmwcommon:BoreholeResearch gml:id="BRO_0004">
+            <gmwcommon:broId>BHR000000111111</gmwcommon:broId>
+          </gmwcommon:BoreholeResearch>
+        </gmwcommon:Survey>
+      </survey>
+    </GMW_PO>
+  </dispatchDocument>
+</dispatchDataResponse>

@@ -8,7 +8,6 @@ import requests
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from api.bro_upload.utils import (
-    T,
     add_xml_to_upload,
     check_delivery_status,
     create_delivery,
@@ -27,7 +26,15 @@ from api.utils import drop_empty_strings, strip_whitespace
 
 organisation
 bulk_upload
-T
+
+
+@pytest.fixture(autouse=True)
+def mock_bronhouderportaal_bearer_headers():
+    with mock.patch(
+        "api.bro_upload.bronhouderportaal_v3._get_token",
+        return_value=("test-access-token", True),
+    ):
+        yield
 
 
 # Test simplify_validation_errors function
@@ -80,13 +87,16 @@ def test_validate_xml_file_success():
 
         result = validate_xml_file("<xml>data</xml>", "bro_user", "bro_pass", "12345")
         assert result == {"status": "VALID"}
+        assert mock_post.call_args.kwargs["headers"]["Authorization"] == (
+            "Bearer test-access-token"
+        )
 
 
 def test_validate_xml_file_server_error():
     with mock.patch("requests.Session.post") as mock_post:
         mock_response = mock.Mock()
         mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
-            "API failure"
+            "API failure", response=mock_response
         )
         mock_response.status_code = 500
         mock_post.return_value = mock_response
@@ -100,7 +110,7 @@ def test_validate_xml_file_unauthorized():
     with mock.patch("requests.Session.post") as mock_post:
         mock_response = mock.Mock()
         mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
-            "Auth failure"
+            "Auth failure", response=mock_response
         )
         mock_response.status_code = 401
         mock_post.return_value = mock_response
@@ -114,7 +124,7 @@ def test_validate_xml_file_forbidden():
     with mock.patch("requests.Session.post") as mock_post:
         mock_response = mock.Mock()
         mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
-            "Forbidden"
+            "Forbidden", response=mock_response
         )
         mock_response.status_code = 403
         mock_post.return_value = mock_response
@@ -129,7 +139,7 @@ def test_validate_xml_file_unhandled_http_error():
     with mock.patch("requests.Session.post") as mock_post:
         mock_response = mock.Mock()
         mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
-            "Unexpected error"
+            "Unexpected error", response=mock_response
         )
         mock_response.status_code = 418  # I'm a teapot (or any unhandled status)
         mock_post.return_value = mock_response
@@ -190,7 +200,7 @@ def test_create_upload_url_unauthorized():
     with mock.patch("requests.Session.post") as mock_post:
         mock_response = mock.Mock()
         mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
-            "Authentication failure"
+            "Authentication failure", response=mock_response
         )
         mock_response.status_code = 401
         mock_post.return_value = mock_response
@@ -236,7 +246,10 @@ def test_add_xml_to_upload():
             "bro_user",
             "bro_pass",
         )
-        assert result == "https://www.bronhouderportaal-bro.nl/api/v2/1234/uploads/"
+        assert result == (
+            "https://www.bronhouderportaal-bro.nl/api/v2/1234/uploads/",
+            None,
+        )
 
         # Test request failure
         mock_post.side_effect = requests.exceptions.RequestException("API failure")
@@ -246,7 +259,49 @@ def test_add_xml_to_upload():
             "bro_user",
             "bro_pass",
         )
-        assert result is None
+        assert result == (None, None)
+
+
+def test_add_xml_to_upload_returns_bro_error_detail():
+    detail = (
+        "Bestand 20261204155207_BROSTAR_request.xml is al eerder geleverd "
+        "in leveringen: [6689654]."
+    )
+    response = mock.Mock()
+    response.text = f'{{"detail": "{detail}"}}'
+    response.json.return_value = {"detail": detail}
+    error = requests.exceptions.HTTPError(response=response)
+
+    with mock.patch("requests.Session.post") as mock_post:
+        mock_post.return_value.raise_for_status.side_effect = error
+
+        result = add_xml_to_upload(
+            "<xml>data</xml>",
+            "https://www.bronhouderportaal-bro.nl/api/v2/1234/uploads",
+            "bro_user",
+            "bro_pass",
+        )
+
+    assert result == (None, detail)
+
+
+def test_add_xml_to_upload_adds_copy_suffix_to_filename():
+    with mock.patch("requests.Session.post") as mock_post:
+        response = mock.Mock()
+        response.headers = {"Location": "http://bro/document/1"}
+        response.raise_for_status = mock.Mock()
+        mock_post.return_value = response
+
+        add_xml_to_upload(
+            "<xml>data</xml>",
+            "https://www.bronhouderportaal-bro.nl/api/v2/1234/uploads",
+            "bro_user",
+            "bro_pass",
+            filename_suffix=2,
+        )
+
+    filename = mock_post.call_args.kwargs["params"]["filename"]
+    assert filename.endswith("_BROSTAR_request (2).xml")
 
 
 # Test create_delivery function (mocked)
@@ -297,6 +352,21 @@ def test_check_delivery_status():
         mock_get.side_effect = requests.exceptions.RequestException("API failure")
         result = check_delivery_status(
             "https://www.bronhouderportaal-bro.nl/api/v2/1234/leveringen",
+            "bro_user",
+            "bro_pass",
+        )
+        assert result is None
+
+        # Test an unsuccessful BRO response
+        mock_response = mock.Mock()
+        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+            "Authentication failure", response=mock_response
+        )
+        mock_get.side_effect = None
+        mock_get.return_value = mock_response
+
+        result = check_delivery_status(
+            "https://www.bronhouderportaal-bro.nl/api/v3/1234/leveringen/1",
             "bro_user",
             "bro_pass",
         )
