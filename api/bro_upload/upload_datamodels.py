@@ -625,7 +625,7 @@ class AdditionalInvestigation(CamelModel):
     conditions: str | None = None
     surface_description: str | None = None
     groundwater_level: float | None = None
-    removed_layers: list[RemovedLayer] = []
+    removed_layers: list[RemovedLayer] = Field(default_factory=list)
 
 
 class ZeroLoadMeasurement(CamelModel):
@@ -669,29 +669,29 @@ class Trajectory(CamelModel):
 class Parameters(CamelModel):
     penetration_length: str
     depth: str
-    elapsed_time: str | None = None
+    elapsed_time: str
     cone_resistance: str
-    corrected_cone_resistance: str | None = None
-    net_cone_resistance: str | None = None
-    magnetic_field_strength_x: str | None = None
-    magnetic_field_strength_y: str | None = None
-    magnetic_field_strength_z: str | None = None
-    magnetic_field_strength_total: str | None = None
-    electrical_conductivity: str | None = None
-    inclination_ew: str | None = None
-    inclination_ns: str | None = None
-    inclination_x: str | None = None
-    inclination_y: str | None = None
-    inclination_resultant: str | None = None
-    magnetic_inclination: str | None = None
-    magnetic_declination: str | None = None
+    corrected_cone_resistance: str
+    net_cone_resistance: str
+    magnetic_field_strength_x: str
+    magnetic_field_strength_y: str
+    magnetic_field_strength_z: str
+    magnetic_field_strength_total: str
+    electrical_conductivity: str
+    inclination_ew: str
+    inclination_ns: str
+    inclination_x: str
+    inclination_y: str
+    inclination_resultant: str
+    magnetic_inclination: str
+    magnetic_declination: str
     local_friction: str
-    pore_ratio: str | None = None
-    temperature: str | None = None
-    pore_pressure_u1: str | None = None
-    pore_pressure_u2: str | None = None
-    pore_pressure_u3: str | None = None
-    friction_ratio: str | None = None
+    pore_ratio: str
+    temperature: str
+    pore_pressure_u1: str
+    pore_pressure_u2: str
+    pore_pressure_u3: str
+    friction_ratio: str
 
 
 class Procedure(CamelModel):
@@ -721,7 +721,7 @@ class DissipationTest(CamelModel):
     feature_of_interest: str | None = None
     phenomenon_time: str  # ISO-8601 datetime
     penetration_length: float
-    dissipation_test_result: list[DissipationTestResult] = []
+    dissipation_test_result: DissipationTestResult
 
 
 class ConePenetrometerSurvey(CamelModel):
@@ -734,7 +734,7 @@ class ConePenetrometerSurvey(CamelModel):
     trajectory: Trajectory
     cone_penetrometer: ConePenetrometer
     cone_penetration_test_result: ConePenetrationTestResult
-    dissipation_tests: list[DissipationTest] = []
+    dissipation_tests: list[DissipationTest] = Field(default_factory=list)
     procedure: Procedure
     parameters: Parameters
     phenomenon_time: str  # ISO-8601 datetime
@@ -808,7 +808,7 @@ class BHRPBoringProcedure(CamelModel):
 class BHRPBoringTool(CamelModel):
     boring_tool_type: str
     boring_tool_diameter: float
-    bored_intervals: list[BHRPBoredInterval] = []
+    bored_intervals: list[BHRPBoredInterval] = Field(default_factory=list)
 
 
 class BHRPBoring(CamelModel):
@@ -820,7 +820,7 @@ class BHRPBoring(CamelModel):
     trajectory_removed: str
     boring_procedure: BHRPBoringProcedure
     bored_trajectory: BHRPBoredInterval
-    boring_tools: list[BHRPBoringTool] = []
+    boring_tools: list[BHRPBoringTool] = Field(min_length=1)
 
 
 class BHRPFineFractionDistribution(CamelModel):
@@ -863,7 +863,9 @@ class BHRPSoilClassification(CamelModel):
     reworking_class: str
     groundwater_table_class: str
     feature_site: str
-    feature_bottoms: list[BHRPSoilClassificationFeatureBottom] = []
+    feature_bottoms: list[BHRPSoilClassificationFeatureBottom] = Field(
+        default_factory=list
+    )
 
 
 class BHRPLayerComponent(CamelModel):
@@ -879,14 +881,14 @@ class BHRPSoilLayer(CamelModel):
     lower_boundary: float
     anthropogenic: str
     number_of_layer_components: int = 1
-    layer_components: list[BHRPLayerComponent] = []
+    layer_components: list[BHRPLayerComponent] = Field(default_factory=list)
 
 
 class BHRPBoreholeSampleDescription(CamelModel):
     phenomenon_time: str
     sample_quality: str
     root_penetrable_depth_reached: str
-    soil_layers: list[BHRPSoilLayer] = []
+    soil_layers: list[BHRPSoilLayer] = Field(default_factory=list)
     description_method: str
     description_location: str
     fraction_distribution_determined: str
@@ -938,12 +940,35 @@ class BHRGTBoringVelocity(CamelModel):
     depth: float
 
 
+class BHRGTCoreRecovery(CamelModel):
+    total_core_recovery: float
+    solid_core_recovery: float
+    rock_quality_designation: float
+    field_determined: str
+
+
+class BHRGTSampler(CamelModel):
+    sampler_type: str
+    cutting_shoe_inside_diameter: float | None = None
+    cutting_shoe_outside_diameter: float | None = None
+    lubrication_fluid_used: str | None = None
+    piston_present: str | None = None
+    right_angled_cutting_shoe: str | None = None
+    sample_container_diameter: float | None = None
+    sample_container_length: float | None = None
+    stocking_used: str | None = None
+    taper_angle: float | None = None
+    core_catcher_present: str | None = None
+
+
 class BHRGTSampledInterval(CamelModel):
     begin_depth: float
     end_depth: float
     pre_treatment: str
     sampling_method: str
     sampling_quality: str
+    sampler: BHRGTSampler | None = None
+    core_recovery: BHRGTCoreRecovery | None = None
 
 
 class BHRGTContaminatedInterval(CamelModel):
@@ -959,6 +984,81 @@ class BHRGTCompletedInterval(CamelModel):
     backfill_material_certified: str | None = None
 
 
+class BHRGTGrainshape(CamelModel):
+    size_fraction: str
+    angularity: str
+    sphericity: str
+    roughness: str | None = None
+
+
+class BHRGTSoil(CamelModel):
+    geotechnical_soil_name: str | None = None
+    soil_name_nen5104: str | None = None
+    gravel_content_class_nen5104: str | None = None
+    organic_matter_content_class_nen5104: str | None = None
+    tertiary_constituents: list[str] = Field(default_factory=list)
+    colour: str | None = None
+    mottled: str | None = None
+    interbedding: str | None = None
+    dispersed_inhomogeneity: list[str] = Field(default_factory=list)
+    carbonate_content_class: str | None = None
+    organic_matter_content_class: str | None = None
+    cross_bedding: str | None = None
+    graded_bedding: str | None = None
+    mixed: str | None = None
+    mixing_type: str | None = None
+    gravel_median_class: str | None = None
+    fine_gravel_content_class: str | None = None
+    medium_coarse_gravel_content_class: str | None = None
+    very_coarse_gravel_content_class: str | None = None
+    sand_median_class: str | None = None
+    sand_sorting_nen5104: str | None = None
+    peat_type: str | None = None
+    organic_soil_texture: str | None = None
+    fine_soil_consistency: str | None = None
+    organic_soil_consistency: str | None = None
+    peat_tensile_strength: str | None = None
+    geotechnical_depositional_characteristic: str | None = None
+    depositional_age: str | None = None
+    grainshape: BHRGTGrainshape | None = None
+
+
+class BHRGTWeatheringDegree(CamelModel):
+    discolouration: str
+    disintegration: str
+    decomposition: str
+
+
+class BHRGTRock(CamelModel):
+    rock_type: str
+    cement_type: str
+    colour: str
+    tertiary_rock_constituents: list[str] = Field(default_factory=list)
+    interbedding: str | None = None
+    dispersed_inhomogeneity: list[str] = Field(default_factory=list)
+    carbonate_content_class: str
+    cross_bedding: str | None = None
+    graded_bedding: str | None = None
+    voids_present: str | None = None
+    void_distribution: str | None = None
+    stability: str | None = None
+    strength_class: str
+    weathered: str | None = None
+    weathering_degree: BHRGTWeatheringDegree | None = None
+
+
+class BHRGTPostSedimentaryDiscontinuity(CamelModel):
+    begin_depth: float
+    end_depth: float
+    in_rock: str
+    discontinuity_type: str | None = None
+    composite_discontinuity: str | None = None
+    spacing: float | None = None
+    smooth: str | None = None
+    aperture_class: str | None = None
+    infill_material: str | None = None
+
+
 class BHRGTBoring(CamelModel):
     boring_start_date: str
     boring_end_date: str
@@ -966,18 +1066,20 @@ class BHRGTBoring(CamelModel):
     preparation: str
     trajectory_excavated: str
     rock_reached: str
-    boring_procedures: list[str] = []
+    boring_procedures: list[str] = Field(min_length=1)
     final_depth_boring: float
     stop_criterion: str
     sampling_procedure: str
     final_depth_sampling: float
     subsurface_contaminated: str
     borehole_completed: str
-    bored_intervals: list[BHRGTBoredInterval] = []
-    boring_velocities: list[BHRGTBoringVelocity] = []
-    sampled_intervals: list[BHRGTSampledInterval] = []
-    contaminated_intervals: list[BHRGTContaminatedInterval] = []
-    completed_intervals: list[BHRGTCompletedInterval] = []
+    bored_intervals: list[BHRGTBoredInterval] = Field(min_length=1)
+    boring_velocities: list[BHRGTBoringVelocity] = Field(default_factory=list)
+    sampled_intervals: list[BHRGTSampledInterval] = Field(min_length=1)
+    contaminated_intervals: list[BHRGTContaminatedInterval] = Field(
+        default_factory=list
+    )
+    completed_intervals: list[BHRGTCompletedInterval] = Field(default_factory=list)
 
 
 class BHRGTNotDescribedInterval(CamelModel):
@@ -992,14 +1094,15 @@ class BHRGTLayer(CamelModel):
     lower_boundary: float
     lower_boundary_determination: str
     anthropogenic: str
-    # Geological material is deeply nested and optional; pass as raw dict
+    activity_type: str | None = None
     special_material: str | None = None
     slant: str | None = None
     internal_structure_intact: str | None = None
     bedded: str | None = None
     composite_layer: str | None = None
-    soil: dict | None = None
-    rock: dict | None = None
+    bedding: str | None = None
+    soil: BHRGTSoil | None = None
+    rock: BHRGTRock | None = None
 
 
 class BHRGTDescriptiveBoreholeLog(CamelModel):
@@ -1009,15 +1112,24 @@ class BHRGTDescriptiveBoreholeLog(CamelModel):
     described_material: str
     sample_moistness: str | None = None
     borehole_log_checked: str | None = None
-    layers: list[BHRGTLayer] = []
-    not_described_intervals: list[BHRGTNotDescribedInterval] = []
+    mean_highest_groundwater_level: float | None = None
+    mean_lowest_groundwater_level: float | None = None
+    layers: list[BHRGTLayer] = Field(default_factory=list)
+    not_described_intervals: list[BHRGTNotDescribedInterval] = Field(
+        default_factory=list
+    )
+    post_sedimentary_discontinuities: list[BHRGTPostSedimentaryDiscontinuity] = Field(
+        default_factory=list
+    )
 
 
 class BHRGTBoreholeSampleDescription(CamelModel):
     description_report_date: str
-    description_procedures: list[str] = []
+    description_procedures: list[str] = Field(min_length=1, max_length=2)
     description_operator: str | None = None
-    descriptive_borehole_logs: list[BHRGTDescriptiveBoreholeLog] = []
+    descriptive_borehole_logs: list[BHRGTDescriptiveBoreholeLog] = Field(
+        default_factory=list
+    )
 
 
 class BHRGTInvestigatedInterval(CamelModel):
@@ -1037,12 +1149,14 @@ class BHRGTBoreholeSampleAnalysis(CamelModel):
     analysis_report_date: str
     analysis_procedure: str
     analysis_operator: str | None = None
-    investigated_intervals: list[BHRGTInvestigatedInterval] = []
+    investigated_intervals: list[BHRGTInvestigatedInterval] = Field(
+        default_factory=list
+    )
 
 
 class BHRGTSiteCharacteristic(CamelModel):
-    soil_use: str
-    position_on_ground_body: str
+    soil_use: str | None = None
+    position_on_ground_body: str | None = None
     temporary_change: str | None = None
 
 
@@ -1118,7 +1232,16 @@ class SFRSoilClassification(CamelModel):
     groundwater_table_class: str
     anomalous_groundwater_regime: str | None = None
     special_feature_site: str
-    special_feature_bottoms: list[SFRSpecialFeatureBottom] = []
+    special_feature_bottoms: list[SFRSpecialFeatureBottom] = Field(default_factory=list)
+
+
+class SFRHomogeneousMaterial(CamelModel):
+    special_material: str | None = None
+    horizon_code: str | None = None
+    rock_type: str | None = None
+    depositional_characteristic: str | None = None
+    estimated_saturated_permeability: float | None = None
+    soil: dict[str, Any] | None = None
 
 
 class SFRSoilLayer(CamelModel):
@@ -1130,10 +1253,15 @@ class SFRSoilLayer(CamelModel):
     layer_discontinuous: str
     anthropogenic: str
     slant: str
-    # Homogeneous material and layer components are highly variable; pass as dict
+    mixed: str | None = None
+    inverted: str | None = None
+    soil_life: list[str] = Field(default_factory=list)
+    rooted: str | None = None
+    roots_evenly_distributed: str | None = None
+    root_abundance_class: str | None = None
     special_material: str | None = None
-    homogeneous_material: dict | None = None
-    layer_components: list[dict] = []
+    homogeneous_material: SFRHomogeneousMaterial | None = None
+    layer_components: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SFRSoilProfile(CamelModel):
@@ -1144,9 +1272,12 @@ class SFRSoilProfile(CamelModel):
     upper_boundary_shape: str | None = None
     sequence_disturbed: str
     compaction_present: str
-    local_phenomena: list[str] = []
-    litter_layers: list[SFRLitterLayer] = []
-    soil_layers: list[SFRSoilLayer] = []
+    rootable_depth: float | None = None
+    mean_highest_groundwater_level: float | None = None
+    mean_lowest_groundwater_level: float | None = None
+    local_phenomena: list[str] = Field(min_length=1)
+    litter_layers: list[SFRLitterLayer] = Field(default_factory=list)
+    soil_layers: list[SFRSoilLayer] = Field(min_length=1)
 
 
 class SFRSoilFaceDescription(CamelModel):
@@ -1158,7 +1289,7 @@ class SFRSoilFaceDescription(CamelModel):
     fraction_distribution_determined: str
     lower_boundary_sand_fraction: str
     soil_profile: SFRSoilProfile
-    soil_classification: SFRSoilClassification | None = None
+    soil_classification: SFRSoilClassification
 
 
 class SFRCompleteReportV1(CamelModel):

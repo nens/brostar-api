@@ -39,7 +39,7 @@
           <brocom:chamberOfCommerceNumber>{{ sourcedocs_data.boreholeSampleDescription.descriptionOperator }}</brocom:chamberOfCommerceNumber>
         </bhrgtcom:descriptionOperator>
         {% endif %}
-        {% for log in sourcedocs_data.boreholeSampleDescription.descriptiveBoreholeLog %}
+        {% for log in sourcedocs_data.boreholeSampleDescription.descriptiveBoreholeLogs %}
         <bhrgtcom:descriptiveBoreholeLog>
           <bhrgtcom:descriptionQuality codeSpace="urn:bro:bhrgt:DescriptionQuality">{{ log.descriptionQuality }}</bhrgtcom:descriptionQuality>
           <bhrgtcom:continuouslySampled>{{ log.continuouslySampled }}</bhrgtcom:continuouslySampled>
@@ -51,6 +51,12 @@
           {% if log.boreholeLogChecked %}
           <bhrgtcom:boreholeLogChecked>{{ log.boreholeLogChecked }}</bhrgtcom:boreholeLogChecked>
           {% endif %}
+          {% if log.meanHighestGroundwaterLevel is not None %}
+          <bhrgtcom:meanHighestGroundwaterLevel uom="m">{{ log.meanHighestGroundwaterLevel }}</bhrgtcom:meanHighestGroundwaterLevel>
+          {% endif %}
+          {% if log.meanLowestGroundwaterLevel is not None %}
+          <bhrgtcom:meanLowestGroundwaterLevel uom="m">{{ log.meanLowestGroundwaterLevel }}</bhrgtcom:meanLowestGroundwaterLevel>
+          {% endif %}
           {% for layer in log.layers %}
           <bhrgtcom:layer>
             <bhrgtcom:upperBoundary uom="m">{{ layer.upperBoundary }}</bhrgtcom:upperBoundary>
@@ -58,6 +64,9 @@
             <bhrgtcom:lowerBoundary uom="m">{{ layer.lowerBoundary }}</bhrgtcom:lowerBoundary>
             <bhrgtcom:lowerBoundaryDetermination codeSpace="urn:bro:bhrgt:BoundaryPositioningMethod">{{ layer.lowerBoundaryDetermination }}</bhrgtcom:lowerBoundaryDetermination>
             <bhrgtcom:anthropogenic>{{ layer.anthropogenic }}</bhrgtcom:anthropogenic>
+            {% if layer.activityType %}
+            <bhrgtcom:activityType codeSpace="urn:bro:bhrgt:ActivityType">{{ layer.activityType }}</bhrgtcom:activityType>
+            {% endif %}
             {% if layer.specialMaterial %}
             <bhrgtcom:specialMaterial codeSpace="urn:bro:bhrgt:SpecialMaterial">{{ layer.specialMaterial }}</bhrgtcom:specialMaterial>
             {% endif %}
@@ -73,6 +82,152 @@
             {% if layer.compositeLayer %}
             <bhrgtcom:compositeLayer>{{ layer.compositeLayer }}</bhrgtcom:compositeLayer>
             {% endif %}
+            {% if layer.bedding %}
+            <bhrgtcom:bedding codeSpace="urn:bro:bhrgt:Bedding">{{ layer.bedding }}</bhrgtcom:bedding>
+            {% endif %}
+            {% if layer.soil %}
+            <bhrgtcom:soil>
+              {% if layer.soil.geotechnicalSoilName is not None %}
+              <bhrgtcom:geotechnicalSoilName codeSpace="urn:bro:bhrgt:GeotechnicalSoilName">{{ layer.soil.geotechnicalSoilName }}</bhrgtcom:geotechnicalSoilName>
+              {% else %}
+              <bhrgtcom:geotechnicalSoilName xsi:nil="true"/>
+              {% endif %}
+              {% if layer.soil.soilNameNEN5104 %}
+              <bhrgtcom:soilNameNEN5104 codeSpace="urn:bro:bhrgt:SoilNameNEN5104">{{ layer.soil.soilNameNEN5104 }}</bhrgtcom:soilNameNEN5104>
+              {% endif %}
+              {% if layer.soil.gravelContentClassNEN5104 %}
+              <bhrgtcom:gravelContentClassNEN5104 codeSpace="urn:bro:bhrgt:GravelContentClassNEN5104">{{ layer.soil.gravelContentClassNEN5104 }}</bhrgtcom:gravelContentClassNEN5104>
+              {% endif %}
+              {% if layer.soil.organicMatterContentClassNEN5104 %}
+              <bhrgtcom:organicMatterContentClassNEN5104 codeSpace="urn:bro:bhrgt:OrganicMatterContentClassNEN5104">{{ layer.soil.organicMatterContentClassNEN5104 }}</bhrgtcom:organicMatterContentClassNEN5104>
+              {% endif %}
+              {% for constituent in layer.soil.tertiaryConstituents %}
+              <bhrgtcom:tertiaryConstituent codeSpace="urn:bro:bhrgt:TertiaryConstituent">{{ constituent }}</bhrgtcom:tertiaryConstituent>
+              {% endfor %}
+              {% if layer.soil.colour %}
+              <bhrgtcom:colour codeSpace="urn:bro:bhrgt:Colour">{{ layer.soil.colour }}</bhrgtcom:colour>
+              {% endif %}
+              {% if layer.soil.mottled is not None %}
+              <bhrgtcom:mottled>{{ layer.soil.mottled }}</bhrgtcom:mottled>
+              {% endif %}
+              {% if layer.soil.interbedding %}
+              <bhrgtcom:interbedding codeSpace="urn:bro:bhrgt:Interbedding">{{ layer.soil.interbedding }}</bhrgtcom:interbedding>
+              {% endif %}
+              {% for inhomogeneity in layer.soil.dispersedInhomogeneity %}
+              <bhrgtcom:dispersedInhomogeneity codeSpace="urn:bro:bhrgt:DispersedInhomogeneity">{{ inhomogeneity }}</bhrgtcom:dispersedInhomogeneity>
+              {% endfor %}
+              {% if layer.soil.carbonateContentClass %}
+              <bhrgtcom:carbonateContentClass codeSpace="urn:bro:bhrgt:CarbonateContentClass">{{ layer.soil.carbonateContentClass }}</bhrgtcom:carbonateContentClass>
+              {% endif %}
+              {% if layer.soil.organicMatterContentClass %}
+              <bhrgtcom:organicMatterContentClass codeSpace="urn:bro:bhrgt:OrganicMatterContentClass">{{ layer.soil.organicMatterContentClass }}</bhrgtcom:organicMatterContentClass>
+              {% endif %}
+              {% if layer.soil.crossBedding is not None %}
+              <bhrgtcom:crossBedding>{{ layer.soil.crossBedding }}</bhrgtcom:crossBedding>
+              {% endif %}
+              {% if layer.soil.gradedBedding is not None %}
+              <bhrgtcom:gradedBedding>{{ layer.soil.gradedBedding }}</bhrgtcom:gradedBedding>
+              {% endif %}
+              {% if layer.soil.mixed is not None %}
+              <bhrgtcom:mixed>{{ layer.soil.mixed }}</bhrgtcom:mixed>
+              {% endif %}
+              {% if layer.soil.mixingType %}
+              <bhrgtcom:mixingType codeSpace="urn:bro:bhrgt:MixingType">{{ layer.soil.mixingType }}</bhrgtcom:mixingType>
+              {% endif %}
+              {% if layer.soil.gravelMedianClass %}
+              <bhrgtcom:gravelMedianClass codeSpace="urn:bro:bhrgt:GravelMedianClass">{{ layer.soil.gravelMedianClass }}</bhrgtcom:gravelMedianClass>
+              {% endif %}
+              {% if layer.soil.fineGravelContentClass %}
+              <bhrgtcom:fineGravelContentClass codeSpace="urn:bro:bhrgt:FineGravelContentClass">{{ layer.soil.fineGravelContentClass }}</bhrgtcom:fineGravelContentClass>
+              {% endif %}
+              {% if layer.soil.mediumCoarseGravelContentClass %}
+              <bhrgtcom:mediumCoarseGravelContentClass codeSpace="urn:bro:bhrgt:MediumCoarseGravelContentClass">{{ layer.soil.mediumCoarseGravelContentClass }}</bhrgtcom:mediumCoarseGravelContentClass>
+              {% endif %}
+              {% if layer.soil.veryCoarseGravelContentClass %}
+              <bhrgtcom:veryCoarseGravelContentClass codeSpace="urn:bro:bhrgt:VeryCoarseGravelContentClass">{{ layer.soil.veryCoarseGravelContentClass }}</bhrgtcom:veryCoarseGravelContentClass>
+              {% endif %}
+              {% if layer.soil.sandMedianClass %}
+              <bhrgtcom:sandMedianClass codeSpace="urn:bro:bhrgt:SandMedianClass">{{ layer.soil.sandMedianClass }}</bhrgtcom:sandMedianClass>
+              {% endif %}
+              {% if layer.soil.sandSortingNEN5104 %}
+              <bhrgtcom:sandSortingNEN5104 codeSpace="urn:bro:bhrgt:SandSortingNEN5104">{{ layer.soil.sandSortingNEN5104 }}</bhrgtcom:sandSortingNEN5104>
+              {% endif %}
+              {% if layer.soil.peatType %}
+              <bhrgtcom:peatType codeSpace="urn:bro:bhrgt:PeatType">{{ layer.soil.peatType }}</bhrgtcom:peatType>
+              {% endif %}
+              {% if layer.soil.organicSoilTexture %}
+              <bhrgtcom:organicSoilTexture codeSpace="urn:bro:bhrgt:OrganicSoilTexture">{{ layer.soil.organicSoilTexture }}</bhrgtcom:organicSoilTexture>
+              {% endif %}
+              {% if layer.soil.fineSoilConsistency %}
+              <bhrgtcom:fineSoilConsistency codeSpace="urn:bro:bhrgt:FineSoilConsistency">{{ layer.soil.fineSoilConsistency }}</bhrgtcom:fineSoilConsistency>
+              {% endif %}
+              {% if layer.soil.organicSoilConsistency %}
+              <bhrgtcom:organicSoilConsistency codeSpace="urn:bro:bhrgt:OrganicSoilConsistency">{{ layer.soil.organicSoilConsistency }}</bhrgtcom:organicSoilConsistency>
+              {% endif %}
+              {% if layer.soil.peatTensileStrength %}
+              <bhrgtcom:peatTensileStrength codeSpace="urn:bro:bhrgt:PeatTensileStrength">{{ layer.soil.peatTensileStrength }}</bhrgtcom:peatTensileStrength>
+              {% endif %}
+              {% if layer.soil.geotechnicalDepositionalCharacteristic %}
+              <bhrgtcom:geotechnicalDepositionalCharacteristic codeSpace="urn:bro:bhrgt:GeotechnicalDepositionalCharacteristic">{{ layer.soil.geotechnicalDepositionalCharacteristic }}</bhrgtcom:geotechnicalDepositionalCharacteristic>
+              {% endif %}
+              {% if layer.soil.depositionalAge %}
+              <bhrgtcom:depositionalAge codeSpace="urn:bro:bhrgt:DepositionalAge">{{ layer.soil.depositionalAge }}</bhrgtcom:depositionalAge>
+              {% endif %}
+              {% if layer.soil.grainshape %}
+              <bhrgtcom:grainshape>
+                <bhrgtcom:sizeFraction codeSpace="urn:bro:bhrgt:SizeFraction">{{ layer.soil.grainshape.sizeFraction }}</bhrgtcom:sizeFraction>
+                <bhrgtcom:angularity codeSpace="urn:bro:bhrgt:Angularity">{{ layer.soil.grainshape.angularity }}</bhrgtcom:angularity>
+                <bhrgtcom:sphericity codeSpace="urn:bro:bhrgt:Sphericity">{{ layer.soil.grainshape.sphericity }}</bhrgtcom:sphericity>
+                {% if layer.soil.grainshape.roughness %}
+                <bhrgtcom:roughness codeSpace="urn:bro:bhrgt:Roughness">{{ layer.soil.grainshape.roughness }}</bhrgtcom:roughness>
+                {% endif %}
+              </bhrgtcom:grainshape>
+              {% endif %}
+            </bhrgtcom:soil>
+            {% endif %}
+            {% if layer.rock %}
+            <bhrgtcom:rock>
+              <bhrgtcom:rockType codeSpace="urn:bro:bhrgt:RockType">{{ layer.rock.rockType }}</bhrgtcom:rockType>
+              <bhrgtcom:cementType codeSpace="urn:bro:bhrgt:CementType">{{ layer.rock.cementType }}</bhrgtcom:cementType>
+              <bhrgtcom:colour codeSpace="urn:bro:bhrgt:Colour">{{ layer.rock.colour }}</bhrgtcom:colour>
+              {% for constituent in layer.rock.tertiaryRockConstituents %}
+              <bhrgtcom:tertiaryRockConstituent codeSpace="urn:bro:bhrgt:TertiaryRockConstituent">{{ constituent }}</bhrgtcom:tertiaryRockConstituent>
+              {% endfor %}
+              {% if layer.rock.interbedding %}
+              <bhrgtcom:interbedding codeSpace="urn:bro:bhrgt:Interbedding">{{ layer.rock.interbedding }}</bhrgtcom:interbedding>
+              {% endif %}
+              {% for inhomogeneity in layer.rock.dispersedInhomogeneity %}
+              <bhrgtcom:dispersedInhomogeneity codeSpace="urn:bro:bhrgt:DispersedInhomogeneity">{{ inhomogeneity }}</bhrgtcom:dispersedInhomogeneity>
+              {% endfor %}
+              <bhrgtcom:carbonateContentClass codeSpace="urn:bro:bhrgt:CarbonateContentClass">{{ layer.rock.carbonateContentClass }}</bhrgtcom:carbonateContentClass>
+              {% if layer.rock.crossBedding is not None %}
+              <bhrgtcom:crossBedding>{{ layer.rock.crossBedding }}</bhrgtcom:crossBedding>
+              {% endif %}
+              {% if layer.rock.gradedBedding is not None %}
+              <bhrgtcom:gradedBedding>{{ layer.rock.gradedBedding }}</bhrgtcom:gradedBedding>
+              {% endif %}
+              {% if layer.rock.voidsPresent is not None %}
+              <bhrgtcom:voidsPresent>{{ layer.rock.voidsPresent }}</bhrgtcom:voidsPresent>
+              {% endif %}
+              {% if layer.rock.voidDistribution %}
+              <bhrgtcom:voidDistribution codeSpace="urn:bro:bhrgt:VoidDistribution">{{ layer.rock.voidDistribution }}</bhrgtcom:voidDistribution>
+              {% endif %}
+              {% if layer.rock.stability %}
+              <bhrgtcom:stability codeSpace="urn:bro:bhrgt:Stability">{{ layer.rock.stability }}</bhrgtcom:stability>
+              {% endif %}
+              <bhrgtcom:strengthClass codeSpace="urn:bro:bhrgt:StrengthClass">{{ layer.rock.strengthClass }}</bhrgtcom:strengthClass>
+              {% if layer.rock.weathered is not None %}
+              <bhrgtcom:weathered>{{ layer.rock.weathered }}</bhrgtcom:weathered>
+              {% endif %}
+              {% if layer.rock.weatheringDegree %}
+              <bhrgtcom:weatheringDegree>
+                <bhrgtcom:discolouration codeSpace="urn:bro:bhrgt:Discolouration">{{ layer.rock.weatheringDegree.discolouration }}</bhrgtcom:discolouration>
+                <bhrgtcom:disintegration codeSpace="urn:bro:bhrgt:Disintegration">{{ layer.rock.weatheringDegree.disintegration }}</bhrgtcom:disintegration>
+                <bhrgtcom:decomposition codeSpace="urn:bro:bhrgt:Decomposition">{{ layer.rock.weatheringDegree.decomposition }}</bhrgtcom:decomposition>
+              </bhrgtcom:weatheringDegree>
+              {% endif %}
+            </bhrgtcom:rock>
+            {% endif %}
           </bhrgtcom:layer>
           {% endfor %}
           {% for interval in log.notDescribedIntervals %}
@@ -81,6 +236,31 @@
             <bhrgtcom:endDepth uom="m">{{ interval.endDepth }}</bhrgtcom:endDepth>
             <bhrgtcom:noDescriptionReason codeSpace="urn:bro:bhrgt:NoDescriptionReason">{{ interval.noDescriptionReason }}</bhrgtcom:noDescriptionReason>
           </bhrgtcom:notDescribedInterval>
+          {% endfor %}
+          {% for discontinuity in log.postSedimentaryDiscontinuities %}
+          <bhrgtcom:postSedimentaryDiscontinuity>
+            <bhrgtcom:beginDepth uom="m">{{ discontinuity.beginDepth }}</bhrgtcom:beginDepth>
+            <bhrgtcom:endDepth uom="m">{{ discontinuity.endDepth }}</bhrgtcom:endDepth>
+            <bhrgtcom:inRock>{{ discontinuity.inRock }}</bhrgtcom:inRock>
+            {% if discontinuity.discontinuityType %}
+            <bhrgtcom:discontinuityType codeSpace="urn:bro:bhrgt:DiscontinuityType">{{ discontinuity.discontinuityType }}</bhrgtcom:discontinuityType>
+            {% endif %}
+            {% if discontinuity.compositeDiscontinuity is not None %}
+            <bhrgtcom:compositeDiscontinuity>{{ discontinuity.compositeDiscontinuity }}</bhrgtcom:compositeDiscontinuity>
+            {% endif %}
+            {% if discontinuity.spacing is not None %}
+            <bhrgtcom:spacing uom="mm">{{ discontinuity.spacing }}</bhrgtcom:spacing>
+            {% endif %}
+            {% if discontinuity.smooth is not None %}
+            <bhrgtcom:smooth>{{ discontinuity.smooth }}</bhrgtcom:smooth>
+            {% endif %}
+            {% if discontinuity.apertureClass %}
+            <bhrgtcom:apertureClass codeSpace="urn:bro:bhrgt:ApertureClass">{{ discontinuity.apertureClass }}</bhrgtcom:apertureClass>
+            {% endif %}
+            {% if discontinuity.infillMaterial %}
+            <bhrgtcom:infillMaterial codeSpace="urn:bro:bhrgt:InfillMaterial">{{ discontinuity.infillMaterial }}</bhrgtcom:infillMaterial>
+            {% endif %}
+          </bhrgtcom:postSedimentaryDiscontinuity>
           {% endfor %}
         </bhrgtcom:descriptiveBoreholeLog>
         {% endfor %}
@@ -216,6 +396,49 @@
           <bhrgtcom:preTreatment codeSpace="urn:bro:bhrgt:PreTreatment">{{ si.preTreatment }}</bhrgtcom:preTreatment>
           <bhrgtcom:samplingMethod codeSpace="urn:bro:bhrgt:SamplingMethod">{{ si.samplingMethod }}</bhrgtcom:samplingMethod>
           <bhrgtcom:samplingQuality codeSpace="urn:bro:bhrgt:SamplingQuality">{{ si.samplingQuality }}</bhrgtcom:samplingQuality>
+          {% if si.sampler %}
+          <bhrgtcom:sampler>
+            <bhrgtcom:samplerType codeSpace="urn:bro:bhrgt:SamplerType">{{ si.sampler.samplerType }}</bhrgtcom:samplerType>
+            {% if si.sampler.sampleContainerDiameter is not None %}
+            <bhrgtcom:sampleContainerDiameter uom="mm">{{ si.sampler.sampleContainerDiameter }}</bhrgtcom:sampleContainerDiameter>
+            {% endif %}
+            {% if si.sampler.sampleContainerLength is not None %}
+            <bhrgtcom:sampleContainerLength uom="m">{{ si.sampler.sampleContainerLength }}</bhrgtcom:sampleContainerLength>
+            {% endif %}
+            {% if si.sampler.cuttingShoeInsideDiameter is not None %}
+            <bhrgtcom:cuttingShoeInsideDiameter uom="mm">{{ si.sampler.cuttingShoeInsideDiameter }}</bhrgtcom:cuttingShoeInsideDiameter>
+            {% endif %}
+            {% if si.sampler.stockingUsed is not None %}
+            <bhrgtcom:stockingUsed>{{ si.sampler.stockingUsed }}</bhrgtcom:stockingUsed>
+            {% endif %}
+            {% if si.sampler.rightAngledCuttingShoe is not None %}
+            <bhrgtcom:rightAngledCuttingShoe>{{ si.sampler.rightAngledCuttingShoe }}</bhrgtcom:rightAngledCuttingShoe>
+            {% endif %}
+            {% if si.sampler.taperAngle is not None %}
+            <bhrgtcom:taperAngle uom="deg">{{ si.sampler.taperAngle }}</bhrgtcom:taperAngle>
+            {% endif %}
+            {% if si.sampler.cuttingShoeOutsideDiameter is not None %}
+            <bhrgtcom:cuttingShoeOutsideDiameter uom="mm">{{ si.sampler.cuttingShoeOutsideDiameter }}</bhrgtcom:cuttingShoeOutsideDiameter>
+            {% endif %}
+            {% if si.sampler.lubricationFluidUsed is not None %}
+            <bhrgtcom:lubricationFluidUsed>{{ si.sampler.lubricationFluidUsed }}</bhrgtcom:lubricationFluidUsed>
+            {% endif %}
+            {% if si.sampler.coreCatcherPresent is not None %}
+            <bhrgtcom:coreCatcherPresent>{{ si.sampler.coreCatcherPresent }}</bhrgtcom:coreCatcherPresent>
+            {% endif %}
+            {% if si.sampler.pistonPresent is not None %}
+            <bhrgtcom:pistonPresent>{{ si.sampler.pistonPresent }}</bhrgtcom:pistonPresent>
+            {% endif %}
+          </bhrgtcom:sampler>
+          {% endif %}
+          {% if si.coreRecovery %}
+          <bhrgtcom:coreRecovery>
+            <bhrgtcom:totalCoreRecovery uom="%">{{ si.coreRecovery.totalCoreRecovery }}</bhrgtcom:totalCoreRecovery>
+            <bhrgtcom:solidCoreRecovery uom="%">{{ si.coreRecovery.solidCoreRecovery }}</bhrgtcom:solidCoreRecovery>
+            <bhrgtcom:rockQualityDesignation uom="%">{{ si.coreRecovery.rockQualityDesignation }}</bhrgtcom:rockQualityDesignation>
+            <bhrgtcom:fieldDetermined>{{ si.coreRecovery.fieldDetermined }}</bhrgtcom:fieldDetermined>
+          </bhrgtcom:coreRecovery>
+          {% endif %}
         </bhrgtcom:sampledInterval>
         {% endfor %}
         {% for ci in sourcedocs_data.boring.contaminatedIntervals %}
@@ -238,10 +461,14 @@
         </bhrgtcom:completedInterval>
         {% endfor %}
       </boring>
-      {% if sourcedocs_data.siteCharacteristic %}
+      {% if sourcedocs_data.siteCharacteristic.soilUse or sourcedocs_data.siteCharacteristic.positionOnGroundBody or sourcedocs_data.siteCharacteristic.temporaryChange %}
       <siteCharacteristic>
+        {% if sourcedocs_data.siteCharacteristic.soilUse %}
         <bhrgtcom:soilUse codeSpace="urn:bro:bhrgt:SoilUse">{{ sourcedocs_data.siteCharacteristic.soilUse }}</bhrgtcom:soilUse>
+        {% endif %}
+        {% if sourcedocs_data.siteCharacteristic.positionOnGroundBody %}
         <bhrgtcom:positionOnGroundBody codeSpace="urn:bro:bhrgt:PositionOnGroundBody">{{ sourcedocs_data.siteCharacteristic.positionOnGroundBody }}</bhrgtcom:positionOnGroundBody>
+        {% endif %}
         {% if sourcedocs_data.siteCharacteristic.temporaryChange %}
         <bhrgtcom:temporaryChange codeSpace="urn:bro:bhrgt:TemporaryChange">{{ sourcedocs_data.siteCharacteristic.temporaryChange }}</bhrgtcom:temporaryChange>
         {% endif %}

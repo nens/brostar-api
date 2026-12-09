@@ -58,6 +58,9 @@
       <deliveredVerticalPosition>
         <bhrcom:localVerticalReferencePoint codeSpace="urn:bro:bhr:LocalVerticalReferencePoint">{{ sourcedocs_data.deliveredVerticalPosition.localVerticalReferencePoint }}</bhrcom:localVerticalReferencePoint>
         <bhrcom:offset uom="m">{{ sourcedocs_data.deliveredVerticalPosition.offset }}</bhrcom:offset>
+        {% if sourcedocs_data.deliveredVerticalPosition.waterDepth is not none %}
+        <bhrcom:waterDepth uom="m">{{ sourcedocs_data.deliveredVerticalPosition.waterDepth }}</bhrcom:waterDepth>
+        {% endif %}
         <bhrcom:verticalDatum codeSpace="urn:bro:bhr:VerticalDatum">{{ sourcedocs_data.deliveredVerticalPosition.verticalDatum }}</bhrcom:verticalDatum>
         <bhrcom:verticalPositioningDate>
           {% if sourcedocs_data.deliveredVerticalPosition.verticalPositioningDate|length == 10 %}

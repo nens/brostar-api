@@ -119,6 +119,12 @@
           {% if sourcedocs_data.siteCharacteristic.meanLowestGroundwaterTable is not none %}
           <sfrcom:meanLowestGroundwaterTable uom="m">{{ sourcedocs_data.siteCharacteristic.meanLowestGroundwaterTable }}</sfrcom:meanLowestGroundwaterTable>
           {% endif %}
+          {% if sourcedocs_data.siteCharacteristic.hydrologicalSetting %}
+          <sfrcom:hydrologicalSetting codeSpace="urn:bro:sfr:HydrologicalSetting">{{ sourcedocs_data.siteCharacteristic.hydrologicalSetting }}</sfrcom:hydrologicalSetting>
+          {% endif %}
+          {% if sourcedocs_data.siteCharacteristic.landscapeElement %}
+          <sfrcom:landscapeElement codeSpace="urn:bro:sfr:LandscapeElement">{{ sourcedocs_data.siteCharacteristic.landscapeElement }}</sfrcom:landscapeElement>
+          {% endif %}
           {% if sourcedocs_data.siteCharacteristic.vegetationType %}
           <sfrcom:vegetationType codeSpace="urn:bro:sfr:VegetationType">{{ sourcedocs_data.siteCharacteristic.vegetationType }}</sfrcom:vegetationType>
           {% endif %}
@@ -155,7 +161,16 @@
             <sfrcom:SoilProfile gml:id="id_0006">
               <sfrcom:descriptionQuality codeSpace="urn:bro:sfr:DescriptionQuality">{{ sourcedocs_data.soilFaceDescription.soilProfile.descriptionQuality }}</sfrcom:descriptionQuality>
               <sfrcom:rootableDepthReached>{{ sourcedocs_data.soilFaceDescription.soilProfile.rootableDepthReached }}</sfrcom:rootableDepthReached>
+              {% if sourcedocs_data.soilFaceDescription.soilProfile.rootableDepth is not None %}
+              <sfrcom:rootableDepth uom="m">{{ sourcedocs_data.soilFaceDescription.soilProfile.rootableDepth }}</sfrcom:rootableDepth>
+              {% endif %}
               <sfrcom:meanHighestGroundwaterLevelReached>{{ sourcedocs_data.soilFaceDescription.soilProfile.meanHighestGroundwaterLevelReached }}</sfrcom:meanHighestGroundwaterLevelReached>
+              {% if sourcedocs_data.soilFaceDescription.soilProfile.meanHighestGroundwaterLevel is not None %}
+              <sfrcom:meanHighestGroundwaterLevel uom="m">{{ sourcedocs_data.soilFaceDescription.soilProfile.meanHighestGroundwaterLevel }}</sfrcom:meanHighestGroundwaterLevel>
+              {% endif %}
+              {% if sourcedocs_data.soilFaceDescription.soilProfile.meanLowestGroundwaterLevel is not None %}
+              <sfrcom:meanLowestGroundwaterLevel uom="m">{{ sourcedocs_data.soilFaceDescription.soilProfile.meanLowestGroundwaterLevel }}</sfrcom:meanLowestGroundwaterLevel>
+              {% endif %}
               <sfrcom:horizonRepetition>{{ sourcedocs_data.soilFaceDescription.soilProfile.horizonRepetition }}</sfrcom:horizonRepetition>
               {% for lp in sourcedocs_data.soilFaceDescription.soilProfile.localPhenomena %}
               <sfrcom:localPhenomenon codeSpace="urn:bro:sfr:LocalPhenomenon">{{ lp }}</sfrcom:localPhenomenon>
@@ -190,8 +205,44 @@
                   <sfrcom:lowerBoundaryShape codeSpace="urn:bro:sfr:BoundaryShape">{{ sl.lowerBoundaryShape }}</sfrcom:lowerBoundaryShape>
                   <sfrcom:layerDiscontinuous>{{ sl.layerDiscontinuous }}</sfrcom:layerDiscontinuous>
                   <sfrcom:anthropogenic>{{ sl.anthropogenic }}</sfrcom:anthropogenic>
+                  {% if sl.mixed is not None %}
+                  <sfrcom:mixed>{{ sl.mixed }}</sfrcom:mixed>
+                  {% endif %}
+                  {% if sl.inverted is not None %}
+                  <sfrcom:inverted>{{ sl.inverted }}</sfrcom:inverted>
+                  {% endif %}
+                  {% for life in sl.soilLife %}
+                  <sfrcom:soilLife codeSpace="urn:bro:sfr:SoilLife">{{ life }}</sfrcom:soilLife>
+                  {% endfor %}
+                  {% if sl.rooted is not None %}
+                  <sfrcom:rooted>{{ sl.rooted }}</sfrcom:rooted>
+                  {% endif %}
+                  {% if sl.rootsEvenlyDistributed is not None %}
+                  <sfrcom:rootsEvenlyDistributed>{{ sl.rootsEvenlyDistributed }}</sfrcom:rootsEvenlyDistributed>
+                  {% endif %}
+                  {% if sl.rootAbundanceClass %}
+                  <sfrcom:rootAbundanceClass codeSpace="urn:bro:sfr:RootAbundanceClass">{{ sl.rootAbundanceClass }}</sfrcom:rootAbundanceClass>
+                  {% endif %}
                   <sfrcom:slant>{{ sl.slant }}</sfrcom:slant>
-                  {% if sl.specialMaterial %}
+                  {% if sl.homogeneousMaterial %}
+                  <sfrcom:homogeneousMaterial>
+                    {% if sl.homogeneousMaterial.specialMaterial %}
+                    <sfrcom:specialMaterial codeSpace="urn:bro:sfr:SpecialMaterial">{{ sl.homogeneousMaterial.specialMaterial }}</sfrcom:specialMaterial>
+                    {% endif %}
+                    {% if sl.homogeneousMaterial.horizonCode %}
+                    <sfrcom:horizonCode codeSpace="urn:bro:sfr:HorizonCode">{{ sl.homogeneousMaterial.horizonCode }}</sfrcom:horizonCode>
+                    {% endif %}
+                    {% if sl.homogeneousMaterial.rockType %}
+                    <sfrcom:rockType codeSpace="urn:bro:sfr:RockType">{{ sl.homogeneousMaterial.rockType }}</sfrcom:rockType>
+                    {% endif %}
+                    {% if sl.homogeneousMaterial.depositionalCharacteristic %}
+                    <sfrcom:depositionalCharacteristic codeSpace="urn:bro:sfr:DepositionalCharacteristic">{{ sl.homogeneousMaterial.depositionalCharacteristic }}</sfrcom:depositionalCharacteristic>
+                    {% endif %}
+                    {% if sl.homogeneousMaterial.estimatedSaturatedPermeability is not None %}
+                    <sfrcom:estimatedSaturatedPermeability uom="m/d">{{ sl.homogeneousMaterial.estimatedSaturatedPermeability }}</sfrcom:estimatedSaturatedPermeability>
+                    {% endif %}
+                  </sfrcom:homogeneousMaterial>
+                  {% elif sl.specialMaterial %}
                   <sfrcom:homogeneousMaterial>
                     <sfrcom:specialMaterial codeSpace="urn:bro:sfr:SpecialMaterial">{{ sl.specialMaterial }}</sfrcom:specialMaterial>
                   </sfrcom:homogeneousMaterial>
