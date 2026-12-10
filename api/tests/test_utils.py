@@ -134,6 +134,27 @@ def test_validate_xml_file_forbidden():
         assert "niet de juiste rechten" in str(result["errors"])
 
 
+def test_validate_xml_file_invalid_bro_credentials():
+    response = mock.Mock()
+    response.status_code = 400
+    response.text = (
+        '{"error": "invalid_grant", "error_description": "Invalid user credentials"}'
+    )
+    error = requests.exceptions.HTTPError(
+        "Token request (password) failed", response=response
+    )
+
+    with mock.patch("api.bro_upload.utils.send_with_bearer", side_effect=error):
+        result = validate_xml_file("<xml>data</xml>", "bro_user", "bro_pass", "12345")
+
+    assert result == {
+        "status": "NIET-VALIDE",
+        "errors": [
+            "Ingestelde gebruikers en wachtwoord tokens kloppen niet volgens de BRO."
+        ],
+    }
+
+
 def test_validate_xml_file_unhandled_http_error():
     """Test default case (_) - unhandled HTTP status code"""
     with mock.patch("requests.Session.post") as mock_post:
