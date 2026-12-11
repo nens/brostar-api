@@ -352,6 +352,7 @@ CELERY_TASK_DEFAULT_ROUTING_KEY = "default"
 
 # Add memory limits to prevent memory issues
 CELERY_WORKER_MAX_MEMORY_PER_CHILD = 150000  # in KB, adjust as needed
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 
 if SENTRY_DSN:
     # SENTRY_DSN will only be set on staging/production, btw.

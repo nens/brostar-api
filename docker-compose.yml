@@ -16,7 +16,7 @@ services:
 
   redis:
     image: redis:latest
-    command: redis-server --maxmemory 512mb --maxmemory-policy allkeys-lru
+    command: redis-server
     restart: unless-stopped
     expose:
       - 6379
@@ -80,7 +80,8 @@ services:
     command: >
       uv run celery -A brostar_api worker
       -Q upload
-      --concurrency=4
+      --concurrency=6
+      --prefetch-multiplier=1
       --max-memory-per-child=250000
       --loglevel=INFO
       --hostname=upload@%h
