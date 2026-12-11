@@ -1,4 +1,3 @@
-import dataclasses
 from datetime import date
 from pathlib import Path
 from unittest import mock
@@ -179,16 +178,23 @@ def test_camel_case_is_accepted(api_client, user, userprofile, bro, celery):
         {
             "projectNumber": "1255",
             "eventDate": "2026-11-01",
-            "groundLevelPosition": 1.98,
-            "groundLevelRegistrationType": "GMW_Shift",
+            "groundLevelPosition": 1.99,
             "groundLevelPositioningMethod": METHOD,
-            "monitoringTubes": [{"tubeNumber": 2, "tubeStatus": "gebruiksklaar"}],
+            "monitoringTubes": [
+                {
+                    "tubeNumber": 2,
+                    "tubeStatus": "gebruiksklaar",
+                    "tubeTopPosition": 2.2,
+                    "tubeChanged": True,
+                }
+            ],
         },
     )
 
     assert response.status_code == status.HTTP_200_OK
     assert [a["registration_type"] for a in response.json()["actions"]] == [
         "GMW_Shift",
+        "GMW_Shortening",
         "GMW_TubeStatus",
     ]
 
@@ -212,13 +218,20 @@ def test_removal(api_client, user, userprofile, bro, celery):
 def test_comparison_errors_give_400(api_client, user, userprofile, bro, celery):
     login(api_client, user)
 
-    response = post(api_client, payload(ground_level_position=1.2, confirm=True))
+    response = post(
+        api_client,
+        payload(
+            monitoring_tubes=[{"tube_number": 1, "tube_top_position": 2.58}],
+            confirm=True,
+        ),
+    )
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert response.json() == {
         "errors": [
-            "ground_level_position: geef de oorzaak van de wijziging in "
-            "ground_level_registration_type."
+            "buis 1, tube_top_position: geef tube_changed: true als de buis zelf "
+            "is veranderd (opgelengd of ingekort), false als hij alleen opnieuw "
+            "is ingemeten."
         ]
     }
     assert UploadTask.objects.count() == 0
@@ -233,6 +246,8 @@ def test_comparison_errors_give_400(api_client, user, userprofile, bro, celery):
         {"monitoring_tubes": [{"tube_number": 1, "screen_length": 2.0}]},
         {"removal_date": "2026-11-01"},
         {"ground_level_registration_type": "GMW_Shift"},
+        {"monitoring_tubes": [{"tube_number": 1, "tube_changed": True}]},
+        {"monitoring_tubes": [{"tube_number": 1, "event_date": "2026-11-01"}]},
         {"related_surveys": ["GMW000000000001"]},
         {"project_number": "abc"},
     ],
@@ -323,22 +338,16 @@ def test_unsupported_fields_say_why():
     assert "niet publiek" in str(serializer.errors["maintenance_responsible_party"])
 
 
-def test_insertion_needs_the_inserted_part():
+def tube_errors(**tube):
     valid, serializer = validate(
-        {
-            "project_number": "1255",
-            "monitoring_tubes": [
-                {
-                    "tube_number": 1,
-                    "tube_top_position": 2.0,
-                    "tube_top_registration_type": "GMW_Insertion",
-                    "inserted_part_length": 3.0,
-                }
-            ],
-        }
+        {"project_number": "1255", "monitoring_tubes": [{"tube_number": 1, **tube}]}
     )
     assert not valid
-    assert "inserted_part_diameter, inserted_part_material" in str(serializer.errors)
+    return str(serializer.errors)
+
+
+def test_event_date_per_tube_says_why():
+    assert "geldt voor het hele request" in tube_errors(event_date="2026-11-01")
 
 
 def test_removal_only_alone():
@@ -378,27 +387,16 @@ def test_registrations_render_with_existing_templates(gmw):
             "event_date": date(2026, 11, 1),
             "owner": "33333333",
             "well_head_protector": "koker",
-            "ground_level_position": 1.98,
-            "ground_level_registration_type": "GMW_Shift",
-            "ground_level_positioning_method": METHOD,
+            "ground_level_position": 1.99,
             "related_surveys": ["CPT000000222222"],
             "monitoring_tubes": [
                 {
                     "tube_number": 1,
                     "tube_status": "nietGebruiksklaar",
                     "tube_top_position": 2.58,
-                    "tube_top_registration_type": "GMW_Lengthening",
-                    "tube_top_positioning_method": METHOD,
+                    "tube_changed": True,
                 },
-                {
-                    "tube_number": 2,
-                    "tube_top_position": 2.4,
-                    "tube_top_registration_type": "GMW_Insertion",
-                    "tube_top_positioning_method": METHOD,
-                    "inserted_part_length": 3.0,
-                    "inserted_part_diameter": 20,
-                    "inserted_part_material": "pvc",
-                },
+                {"tube_number": 2, "tube_top_position": 2.2, "tube_changed": True},
             ],
         },
     )
@@ -408,7 +406,7 @@ def test_registrations_render_with_existing_templates(gmw):
         ("GMW_Shift", "registration"),
         ("GMW_TubeStatus", "registration"),
         ("GMW_Lengthening", "registration"),
-        ("GMW_Insertion", "registration"),
+        ("GMW_Shortening", "registration"),
         ("GMW_SubsequentAdditionalSurvey", "registration"),
     }
     for xml in rendered.values():
@@ -420,27 +418,20 @@ def test_registrations_render_with_existing_templates(gmw):
     )
 
 
-def test_positions_and_corrections_render(gmw):
-    unstable = dataclasses.replace(gmw, well_stability="instabiel")
-    positions = _render_all(
-        unstable,
+def test_measurements_and_corrections_render(gmw):
+    measured = _render_all(
+        gmw,
         {
             "event_date": date(2026, 11, 1),
             "ground_level_position": 1.2,
-            "ground_level_registration_type": "GMW_Positions",
-            "ground_level_positioning_method": METHOD,
             "monitoring_tubes": [
-                {
-                    "tube_number": number,
-                    "tube_top_position": 2.0,
-                    "tube_top_registration_type": "GMW_Positions",
-                    "tube_top_positioning_method": METHOD,
-                }
-                for number in (1, 2)
+                {"tube_number": 1, "tube_top_position": 2.0, "tube_changed": False}
             ],
         },
     )
-    assert "instabiel" in positions[("GMW_Positions", "registration")]
+    xml = measured[("GMW_PositionsMeasuring", "registration")]
+    assert ">1.2<" in xml
+    assert ">2.0<" in xml
 
     corrections = _render_all(
         gmw, {"event_date": date(2019, 6, 12), "ground_level_position": 1.5}
