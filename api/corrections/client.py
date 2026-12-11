@@ -10,7 +10,7 @@ from typing import Any
 import requests
 from django.conf import settings
 
-from .exceptions import BROUnavailable, ObjectNotFound
+from .exceptions import BRORequestRejected, BROUnavailable, ObjectNotFound
 
 logger = logging.getLogger("general")
 
@@ -45,9 +45,12 @@ def _get(path: str, params: dict[str, Any] | None = None) -> requests.Response:
             response.status_code,
             response.text[:500],
         )
-        raise BROUnavailable(
+        message = (
             f"De publieke BRO-uitgifteservice gaf status {response.status_code} terug."
         )
+        if response.status_code in {408, 429} or response.status_code >= 500:
+            raise BROUnavailable(message)
+        raise BRORequestRejected(message)
 
     return response
 

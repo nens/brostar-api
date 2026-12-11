@@ -5,6 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import User
+from django.db import transaction
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 
@@ -303,8 +304,7 @@ def post_save_upload_task(sender, instance: UploadTask, created, **kwargs):
         instance.log = "Starting task."
         instance.save()
 
-        # Start the celery task
-        tasks.upload_task(instance.uuid)
+        transaction.on_commit(lambda: tasks.upload_task(str(instance.uuid)))
 
     if (
         instance.status == "COMPLETED"

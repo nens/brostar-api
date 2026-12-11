@@ -4,29 +4,25 @@ Each view is thin: validate, fetch the current truth from the BRO, merge the
 correction into it and create a GLD_Addition / replace UploadTask.
 """
 
-import logging
 from typing import Any
 
 from drf_spectacular.utils import extend_schema
-from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from api import models as api_models
+from api.workflow_dispatch import create_and_dispatch_workflow
 
 from ..exceptions import CorrectionValidationError, ObservationNotFound
-from ..kvk import resolve_investigator_kvk, wants_organisation_kvk
+from ..kvk import wants_organisation_kvk
 from . import client, timespan
-from .builder import build_addition, build_metadata
 from .merging import measurement_from_payload, merge_measurements, merge_procedure
 from .serializers import (
     GLDMeasurementCorrectionSerializer,
     GLDProcedureCorrectionSerializer,
 )
 from .xml_reader import ParsedGLD, ParsedObservation, parse_gld_response
-
-logger = logging.getLogger("general")
 
 
 class BaseGLDCorrectionView(APIView):
@@ -41,52 +37,21 @@ class BaseGLDCorrectionView(APIView):
         data = serializer.validated_data
 
         organisation = self._get_organisation(request)
-        parsed, observation = self._fetch_observation(gld_id, observation_id)
-
-        measurements, procedure, period, changed, log = self.apply_correction(
-            parsed, observation, data, request
-        )
-
-        investigator_kvk, kvk_log = resolve_investigator_kvk(
-            user=request.user,
-            explicit_kvk=data.get("investigator_kvk"),
-            use_organisation_kvk=wants_organisation_kvk(request, data),
-            delivery_accountable_party=observation.investigator_kvk
-            or parsed.delivery_accountable_party,
-            fallback_label="principalInvestigator"
-            if observation.investigator_kvk
-            else "deliveryAccountableParty",
-        )
-        log.append(kvk_log)
-
-        metadata = build_metadata(parsed, data["correction_reason"])
-        addition = build_addition(
-            observation=observation,
-            procedure=procedure,
-            measurements=measurements,
-            investigator_kvk=investigator_kvk,
-            begin_position=period[0],
-            end_position=period[1],
-            result_time=period[2],
-        )
-
-        upload_task = api_models.UploadTask.objects.create(
+        return create_and_dispatch_workflow(
+            request=request,
             data_owner=organisation,
-            bro_domain="GLD",
-            project_number=data["project_number"],
-            registration_type="GLD_Addition",
-            request_type="replace",
-            metadata=metadata.model_dump(by_alias=True),
-            sourcedocument_data=addition.model_dump(mode="json", by_alias=True),
-        )
-
-        return Response(
-            {
-                "uuid": str(upload_task.uuid),
-                self.changed_key: changed,
-                "log": "\n".join(log),
+            workflow_type="GLD_CORRECTION",
+            input_data={
+                "correction_type": (
+                    "measurements"
+                    if self.changed_key == "measurements_changed"
+                    else "procedure"
+                ),
+                "gld_id": gld_id,
+                "observation_id": observation_id,
+                "payload": data,
+                "use_organisation_kvk": wants_organisation_kvk(request, data),
             },
-            status=status.HTTP_201_CREATED,
         )
 
     # ------------------------------------------------------------------ helpers
@@ -117,7 +82,7 @@ class BaseGLDCorrectionView(APIView):
         parsed: ParsedGLD,
         observation: ParsedObservation,
         data: dict[str, Any],
-        request: Request,
+        request: Request | None,
     ) -> tuple[list[Any], dict[str, Any], tuple[str, str, str | None], int, list[str]]:
         raise NotImplementedError
 
@@ -125,10 +90,10 @@ class BaseGLDCorrectionView(APIView):
 @extend_schema(
     summary="Corrigeer metingen binnen een bestaande GLD-observatie",
     description=(
-        "Haalt de observatie op bij de publieke BRO-uitgifteservice, vervangt of "
-        "voegt de meegegeven metingen toe en maakt een GLD_Addition (replace) "
-        "UploadTask aan. Metingen worden uitsluitend gematcht op hetzelfde "
-        "genormaliseerde tijdstip."
+        "Valideert en accepteert de correctie asynchroon met HTTP 202. De "
+        "WorkflowRun-status-URL en aparte result-URL staan in de response; de "
+        "worker haalt de observatie op en maakt de GLD_Addition (replace) "
+        "UploadTask aan."
     ),
     request=GLDMeasurementCorrectionSerializer,
 )
@@ -141,7 +106,7 @@ class GLDMeasurementCorrectionView(BaseGLDCorrectionView):
         parsed: ParsedGLD,
         observation: ParsedObservation,
         data: dict[str, Any],
-        request: Request,
+        request: Request | None,
     ) -> tuple[list[Any], dict[str, Any], tuple[str, str, str | None], int, list[str]]:
         incoming = [
             measurement_from_payload(payload) for payload in data["measurements"]
@@ -177,9 +142,10 @@ class GLDMeasurementCorrectionView(BaseGLDCorrectionView):
 @extend_schema(
     summary="Corrigeer de procedure van een bestaande GLD-observatie",
     description=(
-        "Haalt de observatie op bij de publieke BRO-uitgifteservice, past de "
-        "meegegeven proceduregegevens aan en maakt een GLD_Addition (replace) "
-        "UploadTask aan. De metingen blijven ongewijzigd."
+        "Valideert en accepteert de correctie asynchroon met HTTP 202. De "
+        "WorkflowRun-status-URL en aparte result-URL staan in de response; de "
+        "worker haalt de observatie op en maakt de GLD_Addition (replace) "
+        "UploadTask aan."
     ),
     request=GLDProcedureCorrectionSerializer,
 )
@@ -192,7 +158,7 @@ class GLDProcedureCorrectionView(BaseGLDCorrectionView):
         parsed: ParsedGLD,
         observation: ParsedObservation,
         data: dict[str, Any],
-        request: Request,
+        request: Request | None,
     ) -> tuple[list[Any], dict[str, Any], tuple[str, str, str | None], int, list[str]]:
         if observation.repeat_procedure:
             # CHECK: the BRO only delivers a reference (xlink:href) here, so the

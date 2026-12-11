@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+from django.db.models.signals import post_save
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -14,7 +15,7 @@ from api.comparisons.gmw.serializers import GMWComparisonSerializer
 from api.comparisons.gmw.views import build_metadata
 from api.comparisons.gmw.xml_reader import parse_gmw_response
 from api.corrections.exceptions import BROUnavailable, ObjectNotFound
-from api.models import UploadTask
+from api.models import UploadTask, WorkflowRun
 from api.tests import fixtures
 
 organisation = fixtures.organisation
@@ -53,6 +54,11 @@ def celery(monkeypatch):
 
     upload = mock.Mock()
     monkeypatch.setattr(signals.tasks, "upload_task", upload)
+    monkeypatch.setattr(
+        signals.transaction,
+        "on_commit",
+        lambda callback, using=None, robust=False: callback(),
+    )
     return upload
 
 
@@ -66,7 +72,13 @@ def url(gmw_id: str = GMW_ID) -> str:
 
 
 def post(api_client, payload, gmw_id: str = GMW_ID):
-    return api_client.post(url(gmw_id), payload, format="json")
+    response = api_client.post(url(gmw_id), payload, format="json")
+    if response.status_code == status.HTTP_202_ACCEPTED:
+        from api.tasks import execute_workflow_run
+
+        execute_workflow_run.apply(args=[response.data["uuid"]], throw=False)
+        response = api_client.get(response.data["result_url"])
+    return response
 
 
 def payload(**extra):
@@ -124,7 +136,7 @@ def test_confirm_creates_upload_tasks(
         ),
     )
 
-    assert response.status_code == status.HTTP_201_CREATED
+    assert response.status_code == status.HTTP_200_OK
     actions = response.json()["actions"]
     assert [(a["registration_type"], a["request_type"]) for a in actions] == [
         ("GMW_Owner", "replace"),
@@ -171,6 +183,61 @@ def test_confirm_without_differences_creates_nothing(
 
 
 @pytest.mark.django_db
+def test_resume_after_partial_failure_reuses_created_upload_tasks(
+    api_client, user, userprofile, bro, celery, monkeypatch
+):
+    login(api_client, user)
+    enqueue = mock.Mock()
+    monkeypatch.setattr("api.tasks.execute_workflow_run.apply_async", enqueue)
+    create_count = 0
+
+    def fail_after_one_upload(sender, instance, created, **kwargs):
+        nonlocal create_count
+        if created and instance.workflow_run_id:
+            create_count += 1
+        if created and instance.workflow_run_id and create_count == 2:
+            raise RuntimeError("simulated worker interruption")
+
+    dispatch_uid = "test_fail_second_workflow_upload"
+    post_save.connect(
+        fail_after_one_upload,
+        sender=UploadTask,
+        weak=False,
+        dispatch_uid=dispatch_uid,
+    )
+    try:
+        request_payload = payload(
+            event_date="2022-01-01",
+            owner="33333333",
+            monitoring_tubes=[{"tube_number": 1, "tube_status": "nietGebruiksklaar"}],
+            confirm=True,
+        )
+        accepted = api_client.post(url(), request_payload, format="json")
+        assert accepted.status_code == status.HTTP_202_ACCEPTED
+
+        from api.tasks import execute_workflow_run
+
+        execute_workflow_run.apply(args=[accepted.data["uuid"]], throw=False)
+    finally:
+        post_save.disconnect(sender=UploadTask, dispatch_uid=dispatch_uid)
+
+    run = WorkflowRun.objects.get(uuid=accepted.data["uuid"])
+    assert run.state == "PARTIALLY_FAILED"
+    first_upload_uuid = run.upload_tasks.get().uuid
+
+    resumed = api_client.post(
+        reverse("api:workflowrun-resume", kwargs={"uuid": run.uuid})
+    )
+    assert resumed.status_code == status.HTTP_202_ACCEPTED
+    execute_workflow_run.apply(args=[str(run.uuid)], throw=True)
+
+    run.refresh_from_db()
+    assert run.state == "COMPLETED"
+    assert run.upload_tasks.count() == 2
+    assert run.upload_tasks.filter(uuid=first_upload_uuid).count() == 1
+
+
+@pytest.mark.django_db
 def test_camel_case_is_accepted(api_client, user, userprofile, bro, celery):
     login(api_client, user)
 
@@ -209,13 +276,15 @@ def test_removal(api_client, user, userprofile, bro, celery):
 
 
 @pytest.mark.django_db
-def test_comparison_errors_give_400(api_client, user, userprofile, bro, celery):
+def test_comparison_errors_are_reported_by_the_workflow_result(
+    api_client, user, userprofile, bro, celery
+):
     login(api_client, user)
 
     response = post(api_client, payload(ground_level_position=1.2, confirm=True))
 
-    assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert response.json() == {
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.json()["result"] == {
         "errors": [
             "ground_level_position: geef de oorzaak van de wijziging in "
             "ground_level_registration_type."
@@ -263,7 +332,7 @@ def test_unknown_gmw_gives_404(api_client, user, userprofile, bro, celery):
 
     response = post(api_client, payload())
 
-    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.status_code == status.HTTP_409_CONFLICT
 
 
 @pytest.mark.django_db
@@ -273,7 +342,8 @@ def test_bro_unavailable_gives_502(api_client, user, userprofile, bro, celery):
 
     response = post(api_client, payload())
 
-    assert response.status_code == status.HTTP_502_BAD_GATEWAY
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.data["state"] == "RETRYING"
 
 
 @pytest.mark.django_db

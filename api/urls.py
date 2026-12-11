@@ -4,6 +4,11 @@ from rest_framework import routers
 from . import views
 from .comparisons.gmn.views import GMNComparisonView
 from .comparisons.gmw.views import GMWComparisonView
+from .workflow_views import (
+    WorkflowRunResultView,
+    WorkflowRunResumeView,
+    WorkflowRunStatusView,
+)
 
 app_name = "api"
 
@@ -51,6 +56,21 @@ urlpatterns = [
         "uploadtasks/gmw/<str:gmw_id>/comparison/",
         GMWComparisonView.as_view(),
         name="gmw-comparison",
+    ),
+    path(
+        "workflowruns/<uuid:uuid>/",
+        WorkflowRunStatusView.as_view(),
+        name="workflowrun-status",
+    ),
+    path(
+        "workflowruns/<uuid:uuid>/result/",
+        WorkflowRunResultView.as_view(),
+        name="workflowrun-result",
+    ),
+    path(
+        "workflowruns/<uuid:uuid>/resume/",
+        WorkflowRunResumeView.as_view(),
+        name="workflowrun-resume",
     ),
 ]
 

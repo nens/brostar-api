@@ -8,6 +8,12 @@ class BROUnavailable(APIException):
     default_code = "bro_unavailable"
 
 
+class BRORequestRejected(APIException):
+    status_code = status.HTTP_400_BAD_REQUEST
+    default_detail = "De publieke BRO-uitgifteservice heeft het verzoek afgewezen."
+    default_code = "bro_request_rejected"
+
+
 class ObjectNotFound(APIException):
     status_code = status.HTTP_404_NOT_FOUND
     default_detail = "Het opgevraagde BRO-object is niet gevonden."

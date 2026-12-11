@@ -1,7 +1,6 @@
 import re
 
 from drf_spectacular.utils import extend_schema
-from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -9,11 +8,11 @@ from rest_framework.views import APIView
 
 from api import models as api_models
 from api.bro_upload.upload_datamodels import UploadTaskMetadata
+from api.workflow_dispatch import create_and_dispatch_workflow
 
-from . import client
-from .compare import Action, compare
-from .serializers import GMNComparisonSerializer, today_nl
-from .xml_reader import ParsedGMN, parse_gmn_response
+from .compare import Action
+from .serializers import GMNComparisonSerializer
+from .xml_reader import ParsedGMN
 
 GMN_ID = re.compile(r"GMN\d{12}")
 
@@ -33,11 +32,11 @@ def build_metadata(gmn: ParsedGMN, action: Action) -> dict:
 @extend_schema(
     summary="Vergelijk een GMN met de BRO en maak uploadtaken voor de verschillen",
     description=(
-        "Stuur het complete meetnet. Zonder confirm geeft dit endpoint de acties "
-        "die nodig zijn (200) en maakt het niets aan. Met confirm=true maakt het "
-        "een uploadtaak per actie (201): GMN_MeasuringPoint, GMN_TubeReference of "
-        "GMN_MeasuringPointEndDate. Een actief meetpunt dat ontbreekt, krijgt een "
-        "einddatum."
+        "Accepteert de vergelijking asynchroon en geeft HTTP 202 met een "
+        "WorkflowRun-status-URL en een aparte result-URL. Zonder confirm worden "
+        "acties als preview opgeslagen; met confirm worden UploadTasks aangemaakt. "
+        "Eventuele BRO- of vergelijkingsfouten zijn via de WorkflowRun-status en "
+        "result-URL beschikbaar."
     ),
     request=GMNComparisonSerializer,
 )
@@ -53,34 +52,12 @@ class GMNComparisonView(APIView):
         data = serializer.validated_data
 
         organisation = self._get_organisation(request)
-        gmn = parse_gmn_response(client.fetch_gmn_xml(gmn_id))
-
-        actions, errors = compare(
-            gmn,
-            data["measuring_points"],
-            default_event_date=data["event_date"],
-            today=today_nl(),
+        return create_and_dispatch_workflow(
+            request=request,
+            data_owner=organisation,
+            workflow_type="GMN_COMPARISON",
+            input_data={"gmn_id": gmn_id, "payload": data},
         )
-        if errors:
-            return Response({"errors": errors}, status=status.HTTP_400_BAD_REQUEST)
-
-        if not data["confirm"] or not actions:
-            return Response({"actions": [action.to_dict() for action in actions]})
-
-        created = []
-        for action in actions:
-            upload_task = api_models.UploadTask.objects.create(
-                data_owner=organisation,
-                bro_domain="GMN",
-                project_number=data["project_number"],
-                registration_type=action.registration_type,
-                request_type="registration",
-                metadata=build_metadata(gmn, action),
-                sourcedocument_data=action.sourcedocument(),
-            )
-            created.append({**action.to_dict(), "uuid": str(upload_task.uuid)})
-
-        return Response({"actions": created}, status=status.HTTP_201_CREATED)
 
     def _get_organisation(self, request: Request) -> api_models.Organisation:
         profile = getattr(request.user, "userprofile", None)

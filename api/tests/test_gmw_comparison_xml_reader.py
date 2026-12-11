@@ -7,7 +7,11 @@ import requests
 
 from api.comparisons.gmw import client
 from api.comparisons.gmw.xml_reader import parse_gmw_response
-from api.corrections.exceptions import BROUnavailable, ObjectNotFound
+from api.corrections.exceptions import (
+    BRORequestRejected,
+    BROUnavailable,
+    ObjectNotFound,
+)
 
 XML_DIR = Path(__file__).parent / "xml_strings"
 
@@ -138,6 +142,14 @@ def test_unknown_well_is_not_found():
 def test_bro_error_is_unavailable():
     with mock.patch.object(client.requests, "get", return_value=_response(500)):
         with pytest.raises(BROUnavailable):
+            client.fetch_gmw_xml("GMW000000099999", full_history=False)
+
+
+def test_rejected_bro_request_is_not_retryable():
+    with mock.patch.object(
+        client.requests, "get", return_value=_response(401, "unauthorized")
+    ):
+        with pytest.raises(BRORequestRejected):
             client.fetch_gmw_xml("GMW000000099999", full_history=False)
 
 

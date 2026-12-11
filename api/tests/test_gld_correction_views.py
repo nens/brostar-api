@@ -54,6 +54,11 @@ def celery(monkeypatch):
 
     upload = mock.Mock()
     monkeypatch.setattr(signals.tasks, "upload_task", upload)
+    monkeypatch.setattr(
+        signals.transaction,
+        "on_commit",
+        lambda callback, using=None, robust=False: callback(),
+    )
     return upload
 
 
@@ -81,7 +86,13 @@ def post(api_client, url, payload, **params):
     if params:
         query = "&".join(f"{key}={value}" for key, value in params.items())
         url = f"{url}?{query}"
-    return api_client.post(url, payload, format="json")
+    response = api_client.post(url, payload, format="json")
+    if response.status_code == status.HTTP_202_ACCEPTED:
+        from api.tasks import execute_workflow_run
+
+        execute_workflow_run.apply(args=[response.data["uuid"]], throw=False)
+        response = api_client.get(response.data["result_url"])
+    return response
 
 
 # --------------------------------------------------------------------- routing
@@ -121,7 +132,7 @@ def test_exact_match_replaces_measurement(
         },
     )
 
-    assert response.status_code == status.HTTP_201_CREATED, response.data
+    assert response.status_code == status.HTTP_200_OK, response.data
     assert response.data["measurements_changed"] == 1
 
     task = UploadTask.objects.get(uuid=response.data["uuid"])
@@ -170,7 +181,7 @@ def test_new_measurement_within_period_is_added(
         },
     )
 
-    assert response.status_code == status.HTTP_201_CREATED, response.data
+    assert response.status_code == status.HTTP_200_OK, response.data
     assert response.data["measurements_changed"] == 1
 
     task = UploadTask.objects.get(uuid=response.data["uuid"])
@@ -207,7 +218,7 @@ def test_measurement_outside_period_extends_observation(
         },
     )
 
-    assert response.status_code == status.HTTP_201_CREATED, response.data
+    assert response.status_code == status.HTTP_200_OK, response.data
     bro.summaries.assert_called_once_with(GLD_ID)
 
     task = UploadTask.objects.get(uuid=response.data["uuid"])
@@ -256,7 +267,7 @@ def test_procedure_correction(api_client, user, userprofile, organisation, bro, 
         },
     )
 
-    assert response.status_code == status.HTTP_201_CREATED, response.data
+    assert response.status_code == status.HTTP_200_OK, response.data
     assert response.data["variables_changed"] == 2
 
     task = UploadTask.objects.get(uuid=response.data["uuid"])
@@ -334,7 +345,7 @@ def test_unknown_observation_id(
         },
     )
 
-    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.status_code == status.HTTP_409_CONFLICT
     assert "observationId_999" in str(response.data)
 
 
@@ -354,7 +365,7 @@ def test_observation_unknown_at_the_bro(
         },
     )
 
-    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.status_code == status.HTTP_409_CONFLICT
 
 
 @pytest.mark.django_db
@@ -434,7 +445,8 @@ def test_bro_unavailable(api_client, user, userprofile, organisation, bro, celer
         },
     )
 
-    assert response.status_code == status.HTTP_502_BAD_GATEWAY
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.data["state"] == "RETRYING"
     assert UploadTask.objects.count() == 0
 
 

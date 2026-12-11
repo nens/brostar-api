@@ -6,7 +6,11 @@ import requests
 
 from api.comparisons.gmn import client
 from api.comparisons.gmn.xml_reader import Tube, parse_gmn_response
-from api.corrections.exceptions import BROUnavailable, ObjectNotFound
+from api.corrections.exceptions import (
+    BRORequestRejected,
+    BROUnavailable,
+    ObjectNotFound,
+)
 
 XML_DIR = Path(__file__).parent / "xml_strings"
 
@@ -88,13 +92,23 @@ def test_fetch_unknown_gmn(monkeypatch):
         client.fetch_gmn_xml("GMN000000000002")
 
 
-@pytest.mark.parametrize("status_code", [400, 500, 503])
+@pytest.mark.parametrize("status_code", [500, 503])
 def test_fetch_bro_error(monkeypatch, status_code):
     monkeypatch.setattr(
         client.requests, "get", mock.Mock(return_value=response(status_code, "fout"))
     )
 
     with pytest.raises(BROUnavailable):
+        client.fetch_gmn_xml("GMN000000000703")
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 403])
+def test_fetch_rejected_bro_request(monkeypatch, status_code):
+    monkeypatch.setattr(
+        client.requests, "get", mock.Mock(return_value=response(status_code, "fout"))
+    )
+
+    with pytest.raises(BRORequestRejected):
         client.fetch_gmn_xml("GMN000000000703")
 
 

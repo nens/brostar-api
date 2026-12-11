@@ -264,11 +264,52 @@ class ObjectImportTask(models.Model):
         return f"{self.bro_id} import ({self.status})"
 
 
+class WorkflowRun(models.Model):
+    uuid = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    data_owner = models.ForeignKey(Organisation, on_delete=models.CASCADE)
+    workflow_type = models.CharField(
+        max_length=20, choices=choices.WORKFLOW_RUN_TYPE_CHOICES
+    )
+    state = models.CharField(
+        max_length=20,
+        choices=choices.WORKFLOW_RUN_STATE_CHOICES,
+        default="QUEUED",
+    )
+    stage = models.CharField(max_length=100, blank=True)
+    log = models.TextField(blank=True)
+    error = models.TextField(blank=True)
+    input_data = JSONField(default=dict)
+    result_data = JSONField(default=dict, blank=True)
+    checkpoint_data = JSONField(default=dict, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+    updated = models.DateTimeField(auto_now=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    retry_started_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["data_owner", "created"]),
+            models.Index(fields=["state", "updated"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.workflow_type} ({self.state})"
+
+
 class UploadTask(models.Model):
     uuid = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     created = models.DateTimeField(auto_now_add=True)
     updated = models.DateTimeField(auto_now=True)
     data_owner = models.ForeignKey(Organisation, on_delete=models.CASCADE)
+    workflow_run = models.ForeignKey(
+        WorkflowRun,
+        on_delete=models.SET_NULL,
+        related_name="upload_tasks",
+        null=True,
+        blank=True,
+    )
+    workflow_action_key = models.CharField(max_length=100, null=True, blank=True)
     bro_domain = models.CharField(
         max_length=8, choices=choices.BRO_DOMAIN_CHOICES, default=None
     )
@@ -289,6 +330,18 @@ class UploadTask(models.Model):
     progress = models.FloatField(blank=True, null=True)
     bro_id = models.CharField(max_length=500, blank=True, null=True)
     bro_delivery_url = models.CharField(max_length=500, blank=True, null=True)
+
+    class Meta:
+        constraints = [
+            UniqueConstraint(
+                fields=["workflow_run", "workflow_action_key"],
+                condition=Q(
+                    workflow_run__isnull=False,
+                    workflow_action_key__isnull=False,
+                ),
+                name="unique_upload_task_per_workflow_action",
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.data_owner}: {self.registration_type} ({self.request_type})"

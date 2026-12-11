@@ -46,6 +46,8 @@ De API bestaat uit de volgende endpoints:
 
 -   [Bulk uploadtasks](#bulk-uploadtasks)
 
+-   [Asynchrone correcties en vergelijkingen](#asynchrone-correcties-en-vergelijkingen)
+
 **Data endpoints:**
 
 -   [GMNs](#Data endpoints)
@@ -774,7 +776,7 @@ with open(veldwerk_path, "rb") as fp_fieldwork, open(lab_path, "rb") as fp_lab:
 
 ### Correcties
 
-Met de correctie-endpoints kan een bestaande observatie van een GLD in één request gecorrigeerd worden. De BROSTAR haalt daarvoor zelf de huidige waarheid op bij de publieke BRO-uitgifteservice, voegt de correctie daarin samen en maakt vervolgens een `GLD_Addition` uploadtaak met request type `replace` aan. De response bevat de `uuid` van die uploadtaak, zodat de status op de reguliere manier gevolgd kan worden.
+Met de correctie-endpoints kan een bestaande observatie van een GLD gecorrigeerd worden. De request wordt gevalideerd en asynchroon geaccepteerd; de worker haalt de huidige waarheid op bij de publieke BRO-uitgifteservice, voegt de correctie samen en maakt een `GLD_Addition` uploadtaak met request type `replace` aan. De POST-response is HTTP `202` en bevat een `WorkflowRun`-UUID met status- en result-URLs.
 
 De urls zijn als volgt opgebouwd:
 
@@ -808,7 +810,8 @@ payload = {
 }
 
 r = requests.post(url, auth=auth, json=payload)
-print(r.json())
+workflow = r.json()
+print(r.status_code, workflow["status_url"], workflow["result_url"])
 ```
 
 De regels die hierbij gelden:
@@ -843,7 +846,22 @@ Een observatie die via een referentie (`xlink:href`) de procedure van een andere
 
 -   `investigator_kvk` is optioneel. Wordt het niet meegegeven, dan wordt de `deliveryAccountableParty` uit de BRO gebruikt. De BRO levert de `principalInvestigator` namelijk niet publiek uit. Met `"use_organisation_kvk": true` (of de header `X-Investigator-Kvk-Source: organisation`) wordt in plaats daarvan het KvK-nummer van de organisatie van de ingelogde gebruiker gebruikt.
 
-Mogelijke foutcodes zijn `400` (ongeldige of tegenstrijdige correctie), `404` (onbekende GLD of observatie) en `502` (de BRO-uitgifteservice is niet bereikbaar).
+Ongeldige requests geven direct HTTP `400`. Fouten die pas tijdens de workeruitvoering ontstaan, zoals een onbekende observatie, staan in de WorkflowRun-status en het result-resource.
+
+### Asynchrone correcties en vergelijkingen
+
+De bestaande GLD-correctie- en GMW/GMN-vergelijkings-POST-routes accepteren werk met HTTP `202 Accepted`. Naast de correctieroutes hierboven zijn de vergelijkingsroutes:
+
+-   `POST /api/uploadtasks/gmw/{gmw_id}/comparison/`
+-   `POST /api/uploadtasks/gmn/{gmn_id}/comparison/`
+
+De response bevat `uuid`, `status`, `status_url` en `result_url`. Poll `status_url` met `GET`; deze geeft de state (`QUEUED`, `RUNNING`, `RETRYING`, `COMPLETED`, `PARTIALLY_FAILED` of `FAILED`), stage, log, eventuele fout, timestamps en alle aangemaakte UploadTask-UUIDs. Voor queued/running/retrying responses staat `Retry-After` op 5 seconden. Haal de uiteindelijke preview- of correctieresultaten apart op met `GET result_url`. Een onvolledig of gefaald resultaat geeft HTTP `409`; bij gedeeltelijke uitvoering bevat de response het beschikbare resultaat en de statusresource blijft de bron voor alle aangemaakte UploadTask-UUIDs.
+
+De comparison-payloads zijn ongewijzigd: zonder `confirm` wordt alleen een preview berekend en opgeslagen; met `confirm=true` maakt de worker UploadTasks aan. De WorkflowRun eindigt zodra de voorbereiding klaar is; de BRO-bezorgstatus van de UploadTasks blijft onafhankelijk te volgen via de bestaande uploadtask-endpoints.
+
+Status, resultaten, resume en gekoppelde UploadTasks zijn alleen beschikbaar voor de organisatie van de ingelogde gebruiker. Runs en resultaten worden na 30 dagen verwijderd; bij opruimen blijven gekoppelde UploadTasks behouden.
+
+Een run in `FAILED` of `PARTIALLY_FAILED` kan met `POST /api/workflowruns/{uuid}/resume/` opnieuw worden gestart. Resume gebruikt het bestaande checkpoint en hergebruikt al aangemaakte UploadTasks. De dedicated `workflow`-Celery queue wordt in Docker Compose verwerkt door `celery_workflow` met concurrency 1. Om oude runs handmatig op te ruimen, voer `python manage.py cleanup_workflow_runs` uit vanuit `brostar-api`.
 
 ### Data endpoints
 

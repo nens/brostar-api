@@ -57,6 +57,21 @@ STATUS_CHOICES = [
     ("UNFINISHED", "Unfinished"),
 ]
 
+WORKFLOW_RUN_TYPE_CHOICES = [
+    ("GLD_CORRECTION", "GLD correction"),
+    ("GMW_COMPARISON", "GMW comparison"),
+    ("GMN_COMPARISON", "GMN comparison"),
+]
+
+WORKFLOW_RUN_STATE_CHOICES = [
+    ("QUEUED", "Queued"),
+    ("RUNNING", "Running"),
+    ("RETRYING", "Retrying"),
+    ("COMPLETED", "Completed"),
+    ("PARTIALLY_FAILED", "Partially failed"),
+    ("FAILED", "Failed"),
+]
+
 BRO_DOMAIN_CHOICES = [
     ("GMN", "GMN"),
     ("GMW", "GMW"),

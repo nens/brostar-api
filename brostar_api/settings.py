@@ -334,6 +334,8 @@ RAW_XML_MAX_ZIP_ENTRIES = 100
 CELERY_BROKER_URL = "redis://redis:6379/0"
 # Use Redis as the result backend (required for chords)
 CELERY_RESULT_BACKEND = "redis://redis:6379/0"
+CELERY_BROKER_TRANSPORT_OPTIONS = {"visibility_timeout": 60 * 60 * 3}
+CELERY_RESULT_BACKEND_TRANSPORT_OPTIONS = {"visibility_timeout": 60 * 60 * 3}
 # Auto-expire results after 1 day
 CELERY_RESULT_EXPIRES = 60 * 60 * 24
 
@@ -343,6 +345,7 @@ CELERY_TASK_QUEUES = (
     Queue("default", Exchange("default"), routing_key="default"),
     Queue("upload", Exchange("upload"), routing_key="upload"),
     Queue("gld_import", Exchange("gld_import"), routing_key="gld_import"),
+    Queue("workflow", Exchange("workflow"), routing_key="workflow"),
 )
 
 # Default queue if not specified

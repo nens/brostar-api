@@ -49,6 +49,11 @@ def celery(monkeypatch):
 
     upload = mock.Mock()
     monkeypatch.setattr(signals.tasks, "upload_task", upload)
+    monkeypatch.setattr(
+        signals.transaction,
+        "on_commit",
+        lambda callback, using=None, robust=False: callback(),
+    )
     return upload
 
 
@@ -62,7 +67,13 @@ def url(gmn_id: str = GMN_ID) -> str:
 
 
 def post(api_client, payload, gmn_id: str = GMN_ID):
-    return api_client.post(url(gmn_id), payload, format="json")
+    response = api_client.post(url(gmn_id), payload, format="json")
+    if response.status_code == status.HTTP_202_ACCEPTED:
+        from api.tasks import execute_workflow_run
+
+        execute_workflow_run.apply(args=[response.data["uuid"]], throw=False)
+        response = api_client.get(response.data["result_url"])
+    return response
 
 
 def payload(*points, **extra):
@@ -116,7 +127,7 @@ def test_confirm_creates_upload_tasks(
 
     response = post(api_client, payload(A, moved_b, NEW_E, confirm=True))
 
-    assert response.status_code == status.HTTP_201_CREATED
+    assert response.status_code == status.HTTP_200_OK
     actions = response.json()["actions"]
     assert [action["registration_type"] for action in actions] == [
         "GMN_TubeReference",
@@ -204,13 +215,15 @@ def test_today_is_the_dutch_date(api_client, user, userprofile, bro, celery):
 
 
 @pytest.mark.django_db
-def test_comparison_errors_give_400(api_client, user, userprofile, bro, celery):
+def test_comparison_errors_are_reported_by_the_workflow_result(
+    api_client, user, userprofile, bro, celery
+):
     login(api_client, user)
 
     response = post(api_client, payload(A, A, B, confirm=True))
 
-    assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert response.json() == {
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.json()["result"] == {
         "errors": ["A: deze code staat meer dan één keer in de lijst."]
     }
     assert UploadTask.objects.count() == 0
@@ -255,7 +268,7 @@ def test_unknown_gmn_gives_404(api_client, user, userprofile, bro, celery):
 
     response = post(api_client, payload(A, B))
 
-    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.status_code == status.HTTP_409_CONFLICT
 
 
 @pytest.mark.django_db
@@ -265,7 +278,8 @@ def test_bro_unavailable_gives_502(api_client, user, userprofile, bro, celery):
 
     response = post(api_client, payload(A, B))
 
-    assert response.status_code == status.HTTP_502_BAD_GATEWAY
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.data["state"] == "RETRYING"
 
 
 @pytest.mark.django_db
@@ -300,7 +314,7 @@ def test_created_tasks_render_with_existing_templates(
 
     response = post(api_client, payload(moved_b, NEW_E, confirm=True))
 
-    assert response.status_code == status.HTTP_201_CREATED
+    assert response.status_code == status.HTTP_200_OK
     for action in response.json()["actions"]:
         task = UploadTask.objects.get(uuid=action["uuid"])
         xml = XMLGenerator(

@@ -75,10 +75,12 @@ class ObjectImportTaskSerializer(UrlFieldMixin, serializers.ModelSerializer):
 
 
 class UploadTaskSerializer(UrlFieldMixin, serializers.ModelSerializer):
+    workflow_action_key = serializers.HiddenField(default=None)
+
     class Meta:
         model = api_models.UploadTask
         fields = "__all__"
-        read_only_fields = ["data_owner"]
+        read_only_fields = ["data_owner", "workflow_run"]
         extra_kwargs = {
             "sourcedocument_data": {"required": False, "allow_null": True},
         }

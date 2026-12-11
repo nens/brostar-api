@@ -755,3 +755,16 @@ def import_object_task(object_import_task_uuid: str) -> None:
         logger.info(f"import_object_task: {obj_task.bro_id} failed – {e}")
 
     obj_task.save(update_fields=["status", "log"])
+
+
+@shared_task(
+    bind=True,
+    queue="workflow",
+    ignore_result=True,
+    acks_late=True,
+    reject_on_worker_lost=True,
+)
+def execute_workflow_run(self, workflow_run_uuid: str) -> None:
+    from api.workflow_execution import execute_workflow_run as execute
+
+    execute(workflow_run_uuid, self)

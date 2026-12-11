@@ -527,7 +527,7 @@ class UploadTaskViewSet(mixins.UserOrganizationMixin, viewsets.ModelViewSet):
             - 200 when an UNFINISHED task was checked with the BRO but is still processing
             - 502 when the BRO status could not be retrieved or its response was invalid
         """
-        upload_task = models.UploadTask.objects.get(uuid=uuid)
+        upload_task = self.get_object()
 
         if upload_task.status == "PENDING":
             upload_task.save()
@@ -655,7 +655,7 @@ class UploadTaskViewSet(mixins.UserOrganizationMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["get"], url_path="read_xml")
     def read_xml(self, request: HttpRequest, uuid: str | None = None) -> HttpResponse:
         """Endpoint to show the generated XML file of this upload task, which is generated on the fly."""
-        upload_task = models.UploadTask.objects.get(uuid=uuid)
+        upload_task = self.get_object()
 
         xml_generator = XMLGenerator(
             registration_type=upload_task.registration_type,
@@ -675,7 +675,7 @@ class UploadTaskViewSet(mixins.UserOrganizationMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["get"], url_path="state")
     def state(self, request: HttpRequest, uuid: str | None = None) -> HttpResponse:
         """Endpoint to show the current state of this upload task."""
-        upload_task = models.UploadTask.objects.get(uuid=uuid)
+        upload_task = self.get_object()
         return Response(
             {
                 "uuid": upload_task.uuid,

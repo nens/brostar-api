@@ -5,7 +5,11 @@ import logging
 import requests
 
 from api.corrections.client import DEFAULT_TIMEOUT, base_url
-from api.corrections.exceptions import BROUnavailable, ObjectNotFound
+from api.corrections.exceptions import (
+    BRORequestRejected,
+    BROUnavailable,
+    ObjectNotFound,
+)
 
 logger = logging.getLogger("general")
 
@@ -38,8 +42,11 @@ def fetch_gmn_xml(bro_id: str) -> str:
             response.status_code,
             response.text[:500],
         )
-        raise BROUnavailable(
+        message = (
             f"De publieke BRO-uitgifteservice gaf status {response.status_code} terug."
         )
+        if response.status_code in {408, 429} or response.status_code >= 500:
+            raise BROUnavailable(message)
+        raise BRORequestRejected(message)
 
     return response.text

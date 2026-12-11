@@ -786,3 +786,39 @@ def test_uploadtask_state_view(api_client, user, userprofile, organisation):
     assert str(response.data["bro_id"]) == str(upload_task_instance.bro_id)
     assert str(response.data["log"]) == str(upload_task_instance.log)
     assert str(response.data["bro_errors"]) == str(upload_task_instance.bro_errors)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("route_name", "method"),
+    [
+        ("api:uploadtask-check-status", "post"),
+        ("api:uploadtask-read-xml", "get"),
+        ("api:uploadtask-state", "get"),
+    ],
+)
+def test_uploadtask_uuid_actions_are_scoped_to_the_users_organisation(
+    api_client, user, userprofile, route_name, method
+):
+    api_client.force_authenticate(user=user)
+    other_organisation = api_models.Organisation.objects.create(
+        name="Andere organisatie",
+        kvk_number="87654321",
+        bro_user_token="token",
+        bro_user_password="password",
+    )
+    upload_task_instance = api_models.UploadTask.objects.create(
+        bro_domain="GMN",
+        project_number="1",
+        registration_type="GMN_StartRegistration",
+        request_type="registration",
+        metadata={},
+        sourcedocument_data={},
+        data_owner=other_organisation,
+        status="FAILED",
+    )
+    url = reverse(route_name, kwargs={"uuid": upload_task_instance.uuid})
+
+    response = getattr(api_client, method)(url)
+
+    assert response.status_code == status.HTTP_404_NOT_FOUND
