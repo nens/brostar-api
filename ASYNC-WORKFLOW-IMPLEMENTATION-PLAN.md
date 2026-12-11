@@ -4,7 +4,7 @@ Implementation record for the accepted asynchronous workflow design. The checkbo
 
 ## Current progress
 
-- Implemented the persisted WorkflowRun, dedicated Celery queue/worker, acceptance-only GLD/GMW/GMN POST routes, organization-scoped status/result/resume routes, retry/checkpoint behavior, child UploadTask linking, and 30-day cleanup command.
+- Implemented the persisted WorkflowRun, dedicated Celery queue/worker, acceptance-only GLD/GMW/GMN POST routes, organization-scoped status/result/resume routes, retry/checkpoint behavior, child UploadTask linking, and scheduled 30-day cleanup.
 - Added API, worker-resume, access-control, cleanup, and retry-exhaustion tests; retained the existing comparison/correction result assertions through the asynchronous result resource.
 - Validation completed: Django system check, API migration consistency, Ruff, Python compilation, and 116 isolated correction/comparison behavior tests.
 - Validation pending: database-backed API/worker tests and full suite. PostgreSQL rejects the configured `brostar` credentials on localhost; Docker Desktop is not accessible in this environment, so Compose and live broker/database end-to-end checks could not run.
@@ -77,6 +77,7 @@ See [ADR 0001](docs/adr/0001-asynchronous-correction-and-comparison-workflows.md
 
 - [x] Add a dedicated Compose service consuming only the new workflow queue, with bounded initial concurrency and appropriate health checks. Do not route this queue to the normal upload worker.
 - [x] Configure late acknowledgment/requeue on worker loss and document how to resume an exhausted run.
+- [x] Schedule the 30-day cleanup command daily through Celery Beat.
 - [ ] Run focused Django tests, relevant existing correction/comparison and task tests, lint/type checks configured by the project, and the full relevant suite when dependencies/services are available.
 - [ ] Exercise the API contract end-to-end: POST returns promptly with `202`; polling reports state; result retrieval returns the computed data; child UploadTasks continue through the existing delivery flow.
 - [ ] Deploy the backend and coordinate frontend adoption separately. Observe worker queue health, task completion, and container memory after rollout; investigate any actual Celery OOM using Docker/container and Linux host evidence rather than attributing it to the earlier Gunicorn timeout.

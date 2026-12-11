@@ -763,8 +763,16 @@ def import_object_task(object_import_task_uuid: str) -> None:
     ignore_result=True,
     acks_late=True,
     reject_on_worker_lost=True,
+    max_retries=None,
 )
 def execute_workflow_run(self, workflow_run_uuid: str) -> None:
     from api.workflow_execution import execute_workflow_run as execute
 
     execute(workflow_run_uuid, self)
+
+
+@shared_task(ignore_result=True)
+def cleanup_expired_workflow_runs() -> None:
+    from django.core.management import call_command
+
+    call_command("cleanup_workflow_runs")

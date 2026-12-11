@@ -127,6 +127,31 @@ services:
       redis:
         condition: service_started
 
+  celery_beat:
+    environment:
+      - FIELD_ENCRYPTION_KEY
+      - SECRET_KEY
+      - NENS_AUTH_ISSUER
+      - NENS_AUTH_CLIENT_ID
+      - NENS_AUTH_CLIENT_SECRET
+      - NENS_AUTH_RESOURCE_SERVER_ID
+      - NENS_AUTH_APPLICATION
+      - NENS_AUTH_REGION_NAME
+      - NENS_AUTH_ACCESS_KEY_ID
+      - NENS_AUTH_SECRET_ACCESS_KEY
+      - NENS_AUTH_USER_POOL_ID
+    build: .
+    volumes:
+      - .:/code
+      - ./media:/media
+    command: uv run celery -A brostar_api beat --loglevel=INFO
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
   web:
     environment:
       # # Can be set in .env, we'll pass them on. settings.py has some defaults.

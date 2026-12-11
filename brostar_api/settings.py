@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 import sentry_sdk
+from celery.schedules import crontab
 from kombu import Exchange, Queue
 
 # Environment variables can get a value from an .env file via docker-compose.
@@ -338,6 +339,13 @@ CELERY_BROKER_TRANSPORT_OPTIONS = {"visibility_timeout": 60 * 60 * 3}
 CELERY_RESULT_BACKEND_TRANSPORT_OPTIONS = {"visibility_timeout": 60 * 60 * 3}
 # Auto-expire results after 1 day
 CELERY_RESULT_EXPIRES = 60 * 60 * 24
+
+CELERY_BEAT_SCHEDULE = {
+    "cleanup-expired-workflow-runs": {
+        "task": "api.tasks.cleanup_expired_workflow_runs",
+        "schedule": crontab(hour=3, minute=0),
+    }
+}
 
 # New queue configuration
 CELERY_TASK_QUEUES = (

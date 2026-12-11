@@ -2,6 +2,8 @@ from datetime import date, timedelta
 from unittest import mock
 
 import pytest
+from celery.schedules import crontab
+from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
@@ -15,6 +17,17 @@ from api.tests import fixtures
 organisation = fixtures.organisation
 user = fixtures.user
 userprofile = fixtures.userprofile
+
+
+def test_workflow_cleanup_is_scheduled_daily():
+    assert settings.CELERY_BEAT_SCHEDULE["cleanup-expired-workflow-runs"] == {
+        "task": "api.tasks.cleanup_expired_workflow_runs",
+        "schedule": crontab(hour=3, minute=0),
+    }
+
+
+def test_workflow_retries_are_bounded_by_run_window_not_celery_limit():
+    assert tasks.execute_workflow_run.max_retries is None
 
 
 def test_uploadtask_api_does_not_accept_internal_workflow_linkage():
@@ -197,6 +210,36 @@ def test_retry_budget_exhaustion_marks_run_failed(
     assert run.state == "FAILED"
     assert run.finished_at is not None
     assert "BRO" in run.error
+
+
+@pytest.mark.django_db
+def test_workflow_retries_past_celery_default_retry_limit(
+    monkeypatch, organisation, userprofile
+):
+    from api.corrections.exceptions import BROUnavailable
+
+    run = api_models.WorkflowRun.objects.create(
+        data_owner=organisation,
+        workflow_type="GMW_COMPARISON",
+        input_data={
+            "gmw_id": "GMW000000099999",
+            "payload": {"project_number": "1255", "event_date": "2026-12-11"},
+        },
+    )
+    monkeypatch.setattr(
+        "api.comparisons.gmw.client.fetch_gmw_xml",
+        mock.Mock(side_effect=BROUnavailable()),
+    )
+
+    result = tasks.execute_workflow_run.apply(
+        args=[str(run.uuid)],
+        retries=4,
+        throw=False,
+    )
+
+    run.refresh_from_db()
+    assert result.state == "RETRY"
+    assert run.state == "RETRYING"
 
 
 @pytest.mark.django_db

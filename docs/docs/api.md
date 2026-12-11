@@ -859,9 +859,9 @@ De response bevat `uuid`, `status`, `status_url` en `result_url`. Poll `status_u
 
 De comparison-payloads zijn ongewijzigd: zonder `confirm` wordt alleen een preview berekend en opgeslagen; met `confirm=true` maakt de worker UploadTasks aan. De WorkflowRun eindigt zodra de voorbereiding klaar is; de BRO-bezorgstatus van de UploadTasks blijft onafhankelijk te volgen via de bestaande uploadtask-endpoints.
 
-Status, resultaten, resume en gekoppelde UploadTasks zijn alleen beschikbaar voor de organisatie van de ingelogde gebruiker. Runs en resultaten worden na 30 dagen verwijderd; bij opruimen blijven gekoppelde UploadTasks behouden.
+Status, resultaten, resume en gekoppelde UploadTasks zijn alleen beschikbaar voor de organisatie van de ingelogde gebruiker. Runs en resultaten worden dagelijks om 03:00 UTC verwijderd zodra ze ouder zijn dan 30 dagen; gekoppelde UploadTasks blijven behouden.
 
-Een run in `FAILED` of `PARTIALLY_FAILED` kan met `POST /api/workflowruns/{uuid}/resume/` opnieuw worden gestart. Resume gebruikt het bestaande checkpoint en hergebruikt al aangemaakte UploadTasks. De dedicated `workflow`-Celery queue wordt in Docker Compose verwerkt door `celery_workflow` met concurrency 1. Om oude runs handmatig op te ruimen, voer `python manage.py cleanup_workflow_runs` uit vanuit `brostar-api`.
+Een run in `FAILED` of `PARTIALLY_FAILED` kan met `POST /api/workflowruns/{uuid}/resume/` opnieuw worden gestart. Resume gebruikt het bestaande checkpoint en hergebruikt al aangemaakte UploadTasks. De dedicated `workflow`-Celery queue wordt in Docker Compose verwerkt door `celery_workflow` met concurrency 1. Celery Beat plant het opruimen dagelijks in; voer `python manage.py cleanup_workflow_runs` desgewenst ook handmatig uit vanuit `brostar-api`.
 
 ### Data endpoints
 
