@@ -3,6 +3,9 @@
 Per value that differs, ``event_date`` (D) is compared with the date since when
 the BRO value holds (L): D = L corrects that event, D > L registers a new
 event, D < L is an error.
+
+The client gives no cause for a new height: ``_fill_in`` derives it from
+``tube_changed`` and the size of the change.
 """
 
 from collections import defaultdict
@@ -14,13 +17,12 @@ from pydantic import ValidationError
 
 from api.choices import registration_type_datamodel_mapping
 
-from .xml_reader import Event, ParsedGMW
+from .xml_reader import Event, ParsedGMW, TubeState
 
 OWNER = "GMW_Owner"
 WELL_HEAD_PROTECTOR = "GMW_WellHeadProtector"
 TUBE_STATUS = "GMW_TubeStatus"
 SHIFT = "GMW_Shift"
-GROUND_LEVEL = "GMW_GroundLevel"
 GROUND_LEVEL_MEASURING = "GMW_GroundLevelMeasuring"
 POSITIONS = "GMW_Positions"
 POSITIONS_MEASURING = "GMW_PositionsMeasuring"
@@ -32,8 +34,10 @@ SURVEY = "GMW_SubsequentAdditionalSurvey"
 
 # Heights in these events depend on the state before the event (Q11 #4).
 NOT_CORRECTABLE_HEIGHTS = {LENGTHENING, SHORTENING, INSERTION}
-GROUND_ONLY = {SHIFT, GROUND_LEVEL, GROUND_LEVEL_MEASURING}
 TOLERANCE = 0.0005
+# A ground level that moves more than this (m) was raised or dug off: GMW_Shift.
+# Our own agreement, not a BRO rule; the BRO names the cause, not the size.
+SHIFT_LIMIT = 0.5
 
 
 @dataclass
@@ -127,6 +131,58 @@ def _date_errors(label: str, value: date, start: date | None, today: date) -> li
     return []
 
 
+# ---------------------------------------------------------- filling in causes
+
+
+def _tube_cause(current: TubeState, tube: dict[str, Any]) -> str | None:
+    """tube_changed false: measured again; true: the direction says which."""
+    changed = tube.get("tube_changed")
+    if changed is None:
+        return None  # _registration_errors asks for it.
+    if not changed:
+        return POSITIONS_MEASURING
+    if current.top_position is not None and tube["tube_top_position"] < (
+        current.top_position
+    ):
+        return SHORTENING
+    return LENGTHENING
+
+
+def _ground_cause(old: float | None, new: float, tube_causes: set[str]) -> str:
+    """A measurement, in one document with measured tubes; GMW_Shift if it moved a lot."""
+    if old is not None and round(abs(new - old), 3) > SHIFT_LIMIT:
+        return SHIFT
+    if POSITIONS_MEASURING in tube_causes:
+        return POSITIONS_MEASURING
+    return GROUND_LEVEL_MEASURING
+
+
+def _fill_in(gmw: ParsedGMW, data: dict[str, Any]) -> dict[str, Any]:
+    """A copy of ``data`` with the cause of each height, and a missing method
+    taken from the BRO."""
+    tubes = []
+    for tube in data.get("monitoring_tubes", []):
+        tube = dict(tube)
+        if "tube_top_position" in tube:
+            current = gmw.tubes[tube["tube_number"]]
+            tube["tube_top_registration_type"] = _tube_cause(current, tube)
+            tube.setdefault(
+                "tube_top_positioning_method", current.top_positioning_method
+            )
+        tubes.append(tube)
+    data = {**data, "monitoring_tubes": tubes}
+    if "ground_level_position" in data:
+        data["ground_level_registration_type"] = _ground_cause(
+            gmw.ground_level_position,
+            data["ground_level_position"],
+            {tube.get("tube_top_registration_type") for tube in tubes},
+        )
+        data.setdefault(
+            "ground_level_positioning_method", gmw.ground_level_positioning_method
+        )
+    return data
+
+
 # ------------------------------------------------------------- differences
 
 
@@ -185,14 +241,7 @@ def _tube_differences(gmw: ParsedGMW, tube: dict[str, Any]) -> list[Difference]:
                 cause=tube.get("tube_top_registration_type"),
                 method=tube.get("tube_top_positioning_method"),
                 extra={
-                    key: tube[key]
-                    for key in (
-                        "plain_tube_part_length",
-                        "inserted_part_length",
-                        "inserted_part_diameter",
-                        "inserted_part_material",
-                    )
-                    if key in tube
+                    key: tube[key] for key in ("plain_tube_part_length",) if key in tube
                 },
             )
         )
@@ -271,12 +320,6 @@ def _correction_errors(diff: Difference, events: list[Event]) -> list[str]:
             f"{label}: de waarde komt uit een {event.registration_type}. "
             "Corrigeer die met een gewone replace-uploadtaak."
         ]
-    if diff.cause and diff.cause != event.registration_type:
-        return [
-            f"{label}: op {diff.since} staat een {event.registration_type}. Een "
-            f"ander bericht ({diff.cause}) kan alleen door die gebeurtenis te "
-            "verwijderen."
-        ]
     return []
 
 
@@ -284,20 +327,18 @@ def _registration_errors(diff: Difference) -> list[str]:
     if not diff.is_height:
         return []
     label = diff.label
-    if not diff.cause:
-        field = (
-            "ground_level_registration_type"
-            if diff.tube_number is None
-            else "tube_top_registration_type"
-        )
-        return [f"{label}: geef de oorzaak van de wijziging in {field}."]
+    if not diff.cause:  # Only a tube without tube_changed.
+        return [
+            f"{label}: geef tube_changed: true als de buis zelf is veranderd "
+            "(opgelengd of ingekort), false als hij alleen opnieuw is ingemeten."
+        ]
     method = (
         "ground_level_positioning_method"
         if diff.tube_number is None
         else "tube_top_positioning_method"
     )
     if not diff.method:
-        return [f"{label}: geef de meetmethode in {method}."]
+        return [f"{label}: de BRO kent geen meetmethode; geef die in {method}."]
     return []
 
 
@@ -327,49 +368,8 @@ def _classify(gmw: ParsedGMW, differences: list[Difference], event_date: date) -
 # ------------------------------------------------------------- checks per type
 
 
-def _stability_errors(gmw: ParsedGMW, types: set[str]) -> list[str]:
-    errors = []
-    if POSITIONS in types and (
-        gmw.well_stability != "instabiel" or gmw.ground_level_stable != "nee"
-    ):
-        errors.append(
-            f"{POSITIONS} kan alleen bij een instabiele put met maaiveld stabiel "
-            f"'nee'; in de BRO is putstabiliteit {gmw.well_stability} en maaiveld "
-            f"stabiel {gmw.ground_level_stable}."
-        )
-    if GROUND_LEVEL in types and (
-        gmw.well_stability != "stabielNAP" or gmw.ground_level_stable != "nee"
-    ):
-        errors.append(
-            f"{GROUND_LEVEL} kan alleen bij putstabiliteit stabielNAP met maaiveld "
-            f"stabiel 'nee'; in de BRO is putstabiliteit {gmw.well_stability} en "
-            f"maaiveld stabiel {gmw.ground_level_stable}."
-        )
-    return errors
-
-
-def _positions_errors(
-    gmw: ParsedGMW, data: dict[str, Any], types: set[str]
-) -> list[str]:
-    errors = []
-    if POSITIONS in types:
-        tube_causes = {
-            tube["tube_number"]: tube.get("tube_top_registration_type")
-            for tube in data.get("monitoring_tubes", [])
-            if "tube_top_position" in tube
-        }
-        missing = [n for n in sorted(gmw.tubes) if tube_causes.get(n) != POSITIONS]
-        if data.get("ground_level_registration_type") != POSITIONS or missing:
-            errors.append(
-                f"{POSITIONS}: geef het maaiveld en alle buizen "
-                f"({', '.join(map(str, sorted(gmw.tubes)))}) met deze oorzaak, ook "
-                "als ze niet veranderd zijn."
-            )
-    return errors
-
-
-def _length_errors(gmw: ParsedGMW, diffs: list[Difference], cause: str) -> list[str]:
-    """Check the direction and fill in the new plain tube part length."""
+def _length_errors(gmw: ParsedGMW, diffs: list[Difference]) -> list[str]:
+    """Fill in the new plain tube part length."""
     errors = []
     for diff in diffs:
         current = gmw.tubes[diff.tube_number]
@@ -380,13 +380,6 @@ def _length_errors(gmw: ParsedGMW, diffs: list[Difference], cause: str) -> list[
             )
             continue
         delta = diff.new - current.top_position
-        if (cause == LENGTHENING) != (delta > 0):
-            direction = "hoger" if cause == LENGTHENING else "lager"
-            errors.append(
-                f"{diff.label}: bij {cause} moet de bovenkant buis {direction} "
-                f"worden ({current.top_position} → {diff.new})."
-            )
-            continue
         new_length = round(current.plain_tube_part_length + delta, 3)
         sent = diff.extra.get("plain_tube_part_length")
         if sent is not None and _differs(sent, new_length):
@@ -410,7 +403,7 @@ def _tube_position(tube_number: int, top: Any, method: Any) -> dict[str, Any]:
 
 
 def _measured_tubes(data: dict[str, Any], cause: str) -> list[dict[str, Any]]:
-    """Tubes the client gives with this cause, also when the height is the same."""
+    """Tubes with this cause, also when the height is the same."""
     return [
         _tube_position(
             tube["tube_number"],
@@ -447,24 +440,17 @@ def _registration_document(
                 for diff in diffs
             ]
         }
-    if registration_type in GROUND_ONLY:
+    if registration_type in (SHIFT, GROUND_LEVEL_MEASURING):
         return _ground(data, registration_type)
-    if registration_type in (POSITIONS, POSITIONS_MEASURING):
+    if registration_type == POSITIONS_MEASURING:
         return {
             **_ground(data, registration_type),
             "monitoringTubes": _measured_tubes(data, registration_type),
         }
     tubes = []
-    for diff in diffs:
+    for diff in diffs:  # GMW_Lengthening or GMW_Shortening
         tube = _tube_position(diff.tube_number, diff.new, diff.method)
-        if registration_type == INSERTION:
-            tube.update(
-                insertedPartLength=diff.extra.get("inserted_part_length"),
-                insertedPartDiameter=diff.extra.get("inserted_part_diameter"),
-                insertedPartMaterial=diff.extra.get("inserted_part_material"),
-            )
-        else:
-            tube["plainTubePartLength"] = diff.extra["new_plain_tube_part_length"]
+        tube["plainTubePartLength"] = diff.extra["new_plain_tube_part_length"]
         tubes.append(tube)
     return {"monitoringTubes": tubes}
 
@@ -630,14 +616,8 @@ def _same_day_errors(gmw: ParsedGMW, types: set[str], event_date: date) -> list[
 def _type_errors(gmw: ParsedGMW, plan: Plan, data: dict[str, Any]) -> list[str]:
     types = set(plan.registrations)
     errors = _same_day_errors(gmw, types, data["event_date"])
-    errors += _stability_errors(gmw, types) + _positions_errors(gmw, data, types)
     for cause in (LENGTHENING, SHORTENING):
-        errors += _length_errors(gmw, plan.registrations.get(cause, []), cause)
-    if POSITIONS_MEASURING in types and not _measured_tubes(data, POSITIONS_MEASURING):
-        errors.append(
-            f"{POSITIONS_MEASURING} heeft minstens één buis nodig; gebruik voor "
-            f"alleen het maaiveld {GROUND_LEVEL_MEASURING}."
-        )
+        errors += _length_errors(gmw, plan.registrations.get(cause, []))
     return errors
 
 
@@ -663,6 +643,8 @@ def compare(
     if errors:
         return [], errors
 
+    data = _fill_in(gmw, data)
+    tubes = data["monitoring_tubes"]
     differences = _well_differences(gmw, data)
     for tube in tubes:
         differences += _tube_differences(gmw, tube)

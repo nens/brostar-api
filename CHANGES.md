@@ -7,6 +7,7 @@
 -   Enhancement [Credentials]: Provide BRO-error message when sending false tokens to the BRO
 -   Enhancement [UploadTask]: Automatically append ` (n)` to the requestReference if the upload was already registered by the BRO.
 -   Feature [GMW]: Comparison endpoint `uploadtasks/gmw/<bro_id>/comparison/` that compares the current state of a well with the BRO and creates registrations or corrections for the differences.
+-   Enhancement [GMW]: Comparison derives the cause of a new height: `tube_changed` gives Lengthening/Shortening (true) or PositionsMeasuring (false), a ground level change above 50 cm gives Shift. A missing positioning method is taken from the BRO.
 -   Bugfix [UploadTasks]: fix delivery check if no connection could be made.
 
 ## 1.86 (2026-12-01)
