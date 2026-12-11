@@ -82,7 +82,7 @@ def rename_backward(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("api", "0062_objectimporttask"),
+        ("api", "0064_alter_uploadtask_registration_type"),
     ]
 
     operations = [
