@@ -5,6 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import User
+from django.db import transaction
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 
@@ -359,7 +360,9 @@ def post_save_upload_task(sender, instance: UploadTask, created, **kwargs):
 @receiver(post_save, sender=ImportTask)
 def post_save_import_task(sender, instance: ImportTask, created, **kwargs):
     """Handle registration where it should be an insert."""
-    if instance.status == "PENDING":
-        # Use the chord-based fan-out task for non-blocking parallel imports.
-        # The original import_bro_data_task is kept for backward compatibility.
-        tasks.fetch_bro_ids_and_dispatch_task.delay(instance.uuid)
+    if created and instance.status == "PENDING":
+        # The coordinator persists and dispatches one task per BRO object.
+        import_task_uuid = str(instance.uuid)
+        transaction.on_commit(
+            lambda: tasks.fetch_bro_ids_and_dispatch_task.delay(import_task_uuid)
+        )

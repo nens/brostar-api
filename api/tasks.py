@@ -1,8 +1,16 @@
 import logging
+import random
+from datetime import UTC, timedelta
+from email.utils import parsedate_to_datetime
 from logging import getLogger
+from threading import Event, Thread
+from uuid import uuid4
 
-from celery import chain, chord, group, shared_task
-from django.db.models import F
+from celery import chain, shared_task
+from django.db import close_old_connections, transaction
+from django.db.models import F, Q
+from django.utils import timezone
+from requests.exceptions import HTTPError
 
 import api.models as api_models
 from api.bro_import import bulk_import, config
@@ -534,29 +542,110 @@ def gmn_bulk_upload_task(
 
 
 # ---------------------------------------------------------------------------
-# Async bulk import – chord-based fan-out
+# Async bulk import – durable per-BRO-ID work items
 # ---------------------------------------------------------------------------
 
-KNOWN_BRO_DOMAINS = set(config.object_importer_mapping.keys())
+STALE_IMPORT_ITEM_AFTER = timedelta(hours=1)
+IMPORT_RECOVERY_INTERVAL_SECONDS = 6 * 60 * 60
+IMPORT_ITEM_HEARTBEAT_SECONDS = 5 * 60
+
+
+def _import_lock_key(import_task: api_models.ImportTask) -> dict[str, str]:
+    return {
+        "kvk_number": import_task.kvk_number or "",
+        "bro_domain": import_task.bro_domain,
+    }
+
+
+def _acquire_import_task_lock(import_task_uuid: str) -> bool:
+    with transaction.atomic():
+        import_task = api_models.ImportTask.objects.select_for_update().get(
+            uuid=import_task_uuid
+        )
+        if import_task.status in ("COMPLETED", "FAILED"):
+            return False
+
+        lock, _ = api_models.ImportTaskDomainLock.objects.get_or_create(
+            **_import_lock_key(import_task)
+        )
+        lock = api_models.ImportTaskDomainLock.objects.select_for_update().get(
+            pk=lock.pk
+        )
+        active_task = lock.active_import_task
+        if (
+            active_task
+            and active_task.uuid != import_task.uuid
+            and active_task.status in ("PENDING", "PROCESSING")
+        ):
+            return False
+
+        lock.active_import_task = import_task
+        lock.save(update_fields=["active_import_task"])
+        if import_task.status != "PROCESSING":
+            import_task.status = "PROCESSING"
+            import_task.progress = 0.0
+            import_task.log = "Fetching BRO IDs..."
+            import_task.save(update_fields=["status", "progress", "log"])
+    return True
+
+
+def _release_import_task_lock(import_task_uuid: str) -> None:
+    import_task = api_models.ImportTask.objects.get(uuid=import_task_uuid)
+    next_task_uuid = None
+    with transaction.atomic():
+        lock = (
+            api_models.ImportTaskDomainLock.objects.select_for_update()
+            .filter(
+                active_import_task_id=import_task.uuid,
+                **_import_lock_key(import_task),
+            )
+            .first()
+        )
+        if lock is None:
+            return
+
+        next_task = (
+            api_models.ImportTask.objects.filter(
+                status="PENDING", **_import_lock_key(import_task)
+            )
+            .exclude(uuid=import_task.uuid)
+            .order_by("created")
+            .first()
+        )
+        lock.active_import_task = next_task
+        lock.save(update_fields=["active_import_task"])
+        if next_task:
+            next_task_uuid = str(next_task.uuid)
+
+    if next_task_uuid:
+        fetch_bro_ids_and_dispatch_task.delay(next_task_uuid)
+
+
+def _dispatch_pending_import_items(import_task_uuid: str) -> None:
+    now = timezone.now()
+    item_uuids = (
+        api_models.ImportTaskItem.objects.filter(
+            import_task_id=import_task_uuid,
+            import_task__status="PROCESSING",
+            status="PENDING",
+        )
+        .filter(Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=now))
+        .values_list("uuid", flat=True)
+    )
+    for item_uuid in item_uuids.iterator():
+        import_task_item_task.delay(str(item_uuid))
 
 
 @shared_task(queue="default")
 def fetch_bro_ids_and_dispatch_task(import_task_instance_uuid: str) -> None:
-    """Entry point for the new async bulk import flow.
+    """Fetch BRO IDs, persist them, then queue one durable task per ID."""
+    if not _acquire_import_task_lock(import_task_instance_uuid):
+        return
 
-    Fetches all BRO IDs for the domain/KVK stored in the ImportTask, then
-    dispatches a Celery chord:
-    - header: one ``import_single_object_task`` per BRO ID
-    - callback: ``finalize_bulk_import_task`` that marks the ImportTask done
-
-    The original ``import_bro_data_task`` is kept intact for backward
-    compatibility; new ImportTask signals call this task instead.
-    """
     import_task = api_models.ImportTask.objects.get(uuid=import_task_instance_uuid)
-    import_task.status = "PROCESSING"
-    import_task.progress = 0.0
-    import_task.log = "Fetching BRO IDs…"
-    import_task.save(update_fields=["status", "progress", "log"])
+    if import_task.items.exists():
+        _dispatch_pending_import_items(import_task_instance_uuid)
+        return
 
     try:
         importer = bulk_import.BulkImporter(import_task_instance_uuid)
@@ -566,45 +655,350 @@ def fetch_bro_ids_and_dispatch_task(import_task_instance_uuid: str) -> None:
         import_task.status = "FAILED"
         import_task.log = f"Failed to fetch BRO IDs: {e}"
         import_task.save(update_fields=["status", "log"])
-        logger.info(f"fetch_bro_ids_and_dispatch_task failed: {e}")
+        logger.exception("fetch_bro_ids_and_dispatch_task failed")
+        _release_import_task_lock(import_task_instance_uuid)
         return
 
-    total = len(bro_ids)
-    if total == 0:
+    if not bro_ids:
         import_task.status = "COMPLETED"
         import_task.progress = 100.0
         import_task.log = "No BRO IDs found – nothing to import."
         import_task.save(update_fields=["status", "progress", "log"])
+        _release_import_task_lock(import_task_instance_uuid)
         return
 
-    import_task.log = f"Dispatching {total} import tasks…"
+    api_models.ImportTaskItem.objects.bulk_create(
+        [
+            api_models.ImportTaskItem(
+                import_task_id=import_task_instance_uuid,
+                bro_id=bro_id,
+                log="Queued",
+            )
+            for bro_id in bro_ids
+        ],
+        ignore_conflicts=True,
+    )
+    import_task.log = f"Dispatching {len(bro_ids)} import tasks..."
     import_task.save(update_fields=["log"])
+    _dispatch_pending_import_items(import_task_instance_uuid)
 
-    force = import_task.log == "FORCE"
-    data_owner_id = str(import_task.data_owner_id)
-    bro_domain = import_task.bro_domain
 
-    # GLD imports make many sub-requests per object and need a dedicated
-    # rate-limited queue to avoid flooding the BRO API when parallel imports run.
-    task_sig = (
-        import_single_gld_object_task
-        if bro_domain == "GLD"
-        else import_single_object_task
-    )
-
-    header = group(
-        task_sig.s(
-            bro_id,
-            bro_domain,
-            data_owner_id,
-            str(import_task_instance_uuid),
-            force,
-            total,
+def _claim_import_task_item(
+    item_uuid: str, celery_task_id: str
+) -> tuple[api_models.ImportTaskItem | None, float | None]:
+    now = timezone.now()
+    with transaction.atomic():
+        item = (
+            api_models.ImportTaskItem.objects.select_for_update()
+            .select_related("import_task")
+            .get(uuid=item_uuid)
         )
-        for bro_id in bro_ids
+        if item.status in ("COMPLETED", "FAILED", "PROCESSING"):
+            return None, None
+        if item.import_task.status != "PROCESSING":
+            return None, None
+
+        due_at = item.next_attempt_at
+        cooldown = api_models.ImportDomainCooldown.objects.filter(
+            bro_domain=item.import_task.bro_domain
+        ).first()
+        if cooldown and cooldown.retry_after_until:
+            if due_at is None or cooldown.retry_after_until > due_at:
+                due_at = cooldown.retry_after_until
+
+        if due_at and due_at > now:
+            item.next_attempt_at = due_at
+            item.log = f"Retry scheduled for {due_at.isoformat()}"
+            item.save(update_fields=["next_attempt_at", "log", "updated"])
+            return None, (due_at - now).total_seconds()
+
+        item.status = "PROCESSING"
+        item.processing_task_id = celery_task_id
+        item.next_attempt_at = None
+        item.attempt_count += 1
+        item.log = f"Import attempt {item.attempt_count} started"
+        item.save(
+            update_fields=[
+                "status",
+                "processing_task_id",
+                "next_attempt_at",
+                "attempt_count",
+                "log",
+                "updated",
+            ]
+        )
+    return item, None
+
+
+def _heartbeat_import_task_item(
+    item_uuid: str, celery_task_id: str, stop_event: Event
+) -> None:
+    while not stop_event.wait(IMPORT_ITEM_HEARTBEAT_SECONDS):
+        close_old_connections()
+        try:
+            api_models.ImportTaskItem.objects.filter(
+                uuid=item_uuid,
+                status="PROCESSING",
+                processing_task_id=celery_task_id,
+            ).update(updated=timezone.now())
+        finally:
+            close_old_connections()
+
+
+def _finish_import_task_item(
+    item_uuid: str, celery_task_id: str, status: str, message: str
+) -> bool:
+    updated = api_models.ImportTaskItem.objects.filter(
+        uuid=item_uuid,
+        status="PROCESSING",
+        processing_task_id=celery_task_id,
+    ).update(
+        status=status,
+        processing_task_id=None,
+        next_attempt_at=None,
+        log=message,
+        updated=timezone.now(),
     )
-    callback = finalize_bulk_import_task.s(str(import_task_instance_uuid))
-    chord(header, callback).apply_async()
+    if updated:
+        _refresh_import_task_status(
+            str(
+                api_models.ImportTaskItem.objects.values_list(
+                    "import_task_id", flat=True
+                ).get(uuid=item_uuid)
+            )
+        )
+    return bool(updated)
+
+
+def _refresh_import_task_status(import_task_uuid: str) -> None:
+    should_release_lock = False
+    with transaction.atomic():
+        import_task = api_models.ImportTask.objects.select_for_update().get(
+            uuid=import_task_uuid
+        )
+        total = import_task.items.count()
+        if total == 0:
+            return
+
+        succeeded = import_task.items.filter(status="COMPLETED").count()
+        failed = import_task.items.filter(status="FAILED").count()
+        terminal = succeeded + failed
+        import_task.progress = succeeded * 100.0 / total
+        if terminal == total:
+            import_task.status = "COMPLETED" if succeeded else "FAILED"
+            import_task.progress = 100.0
+            failed_ids = list(
+                import_task.items.filter(status="FAILED").values_list(
+                    "bro_id", flat=True
+                )[:20]
+            )
+            summary = f"Import voltooid: {succeeded} geslaagd, {failed} mislukt."
+            if failed_ids:
+                summary += f" Mislukte IDs: {', '.join(failed_ids)}"
+                if failed > len(failed_ids):
+                    summary += f" … en {failed - len(failed_ids)} meer."
+            import_task.log = summary
+            should_release_lock = True
+        else:
+            import_task.status = "PROCESSING"
+            import_task.log = (
+                f"Import in uitvoering: {terminal}/{total} BRO-ID's afgerond."
+            )
+        import_task.save(update_fields=["status", "progress", "log", "updated"])
+
+    if should_release_lock:
+        _release_import_task_lock(import_task_uuid)
+
+
+def _retry_after_seconds(response) -> float:
+    retry_after = response.headers.get("Retry-After") if response is not None else None
+    if retry_after:
+        try:
+            return max(0.0, float(retry_after))
+        except ValueError:
+            try:
+                retry_at = parsedate_to_datetime(retry_after)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=UTC)
+                return max(0.0, (retry_at - timezone.now()).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return 5.0 + random.uniform(0.0, 2.5)
+
+
+def _defer_rate_limited_import_item(
+    item_uuid: str, celery_task_id: str, error: HTTPError
+) -> None:
+    item = api_models.ImportTaskItem.objects.select_related("import_task").get(
+        uuid=item_uuid
+    )
+    now = timezone.now()
+    delay = _retry_after_seconds(error.response)
+    proposed_retry_at = now + timedelta(seconds=delay)
+
+    with transaction.atomic():
+        cooldown, _ = api_models.ImportDomainCooldown.objects.get_or_create(
+            bro_domain=item.import_task.bro_domain
+        )
+        cooldown = api_models.ImportDomainCooldown.objects.select_for_update().get(
+            bro_domain=item.import_task.bro_domain
+        )
+        retry_at = proposed_retry_at
+        if cooldown.retry_after_until and cooldown.retry_after_until > retry_at:
+            retry_at = cooldown.retry_after_until
+        cooldown.retry_after_until = retry_at
+        cooldown.save(update_fields=["retry_after_until", "updated"])
+
+        api_models.ImportTaskItem.objects.filter(
+            uuid=item_uuid,
+            status="PROCESSING",
+            processing_task_id=celery_task_id,
+        ).update(
+            status="PENDING",
+            force_import=True,
+            processing_task_id=None,
+            next_attempt_at=retry_at,
+            log=f"Rate limited; retry scheduled for {retry_at.isoformat()}",
+            updated=timezone.now(),
+        )
+
+    delay = max(0.0, (retry_at - timezone.now()).total_seconds())
+    import_task_item_task.apply_async(args=[str(item_uuid)], countdown=delay)
+    logger.info(
+        "BRO domain %s rate-limited; deferred %s for %.1f seconds",
+        item.import_task.bro_domain,
+        item.bro_id,
+        delay,
+    )
+
+
+@shared_task(bind=True, queue="default", ignore_result=True)
+def import_task_item_task(self, item_uuid: str) -> dict:
+    """Import one durable BRO-ID work item, deferring rate limits without blocking."""
+    celery_task_id = self.request.id or str(uuid4())
+    item, delay = _claim_import_task_item(item_uuid, celery_task_id)
+    if delay is not None:
+        import_task_item_task.apply_async(args=[str(item_uuid)], countdown=delay)
+        return {"status": "deferred"}
+    if item is None:
+        return {"status": "already claimed or complete"}
+
+    stop_event = Event()
+    heartbeat = Thread(
+        target=_heartbeat_import_task_item,
+        args=(str(item.uuid), celery_task_id, stop_event),
+        daemon=True,
+    )
+    heartbeat.start()
+
+    try:
+        importer_class = config.object_importer_mapping.get(item.import_task.bro_domain)
+        if importer_class is None:
+            raise ValueError(f"Unknown domain: {item.import_task.bro_domain}")
+        data_owner = item.import_task.data_owner
+        if data_owner is None:
+            raise ValueError("ImportTask has no data owner")
+        importer = importer_class(item.bro_id, data_owner)
+        importer.defer_rate_limits = True
+        importer.run(force=item.force_import)
+    except HTTPError as error:
+        response = error.response
+        if response is not None and response.status_code == 429:
+            _defer_rate_limited_import_item(str(item.uuid), celery_task_id, error)
+            return {"status": "rate limited", "bro_id": item.bro_id}
+        _finish_import_task_item(str(item.uuid), celery_task_id, "FAILED", str(error))
+        logger.info("Error importing %s: %s", item.bro_id, error)
+        return {"status": "failed", "bro_id": item.bro_id}
+    except Exception as error:
+        _finish_import_task_item(str(item.uuid), celery_task_id, "FAILED", str(error))
+        logger.exception("Error importing %s", item.bro_id)
+        return {"status": "failed", "bro_id": item.bro_id}
+    else:
+        _finish_import_task_item(
+            str(item.uuid), celery_task_id, "COMPLETED", "Import completed"
+        )
+        logger.info("Imported %s successfully.", item.bro_id)
+        return {"status": "completed", "bro_id": item.bro_id}
+    finally:
+        stop_event.set()
+        heartbeat.join(timeout=1)
+
+
+@shared_task(queue="default")
+def recover_bulk_import_tasks() -> dict[str, int]:
+    """Recover pending work and BRO-ID imports whose heartbeat is stale."""
+    now = timezone.now()
+    stale_before = now - STALE_IMPORT_ITEM_AFTER
+    stale_item_uuids = list(
+        api_models.ImportTaskItem.objects.filter(
+            status="PROCESSING", updated__lt=stale_before
+        ).values_list("uuid", flat=True)
+    )
+    recovered_items = 0
+    for item_uuid in stale_item_uuids:
+        with transaction.atomic():
+            item = api_models.ImportTaskItem.objects.select_for_update().get(
+                uuid=item_uuid
+            )
+            if item.status != "PROCESSING" or item.updated >= stale_before:
+                continue
+            item.status = "PENDING"
+            item.force_import = True
+            item.processing_task_id = None
+            item.next_attempt_at = None
+            item.log = "Recovered after stale processing"
+            item.save(
+                update_fields=[
+                    "status",
+                    "force_import",
+                    "processing_task_id",
+                    "next_attempt_at",
+                    "log",
+                    "updated",
+                ]
+            )
+            recovered_items += 1
+
+    processing_parent_ids = list(
+        api_models.ImportTask.objects.filter(status="PROCESSING", items__isnull=False)
+        .distinct()
+        .values_list("uuid", flat=True)
+    )
+    for import_task_uuid in processing_parent_ids:
+        _refresh_import_task_status(str(import_task_uuid))
+
+    pending_parent_ids = list(
+        api_models.ImportTask.objects.filter(status="PENDING").values_list(
+            "uuid", flat=True
+        )
+    )
+    stale_fetch_ids = list(
+        api_models.ImportTask.objects.filter(
+            status="PROCESSING",
+            updated__lt=stale_before,
+            items__isnull=True,
+        )
+        .distinct()
+        .values_list("uuid", flat=True)
+    )
+    for import_task_uuid in pending_parent_ids + stale_fetch_ids:
+        fetch_bro_ids_and_dispatch_task.delay(str(import_task_uuid))
+
+    pending_item_ids = list(
+        api_models.ImportTaskItem.objects.filter(
+            status="PENDING", import_task__status="PROCESSING"
+        )
+        .filter(Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=now))
+        .values_list("uuid", flat=True)
+    )
+    for item_uuid in pending_item_ids:
+        import_task_item_task.delay(str(item_uuid))
+
+    return {
+        "recovered_stale_items": recovered_items,
+        "dispatched_pending_items": len(pending_item_ids),
+        "dispatched_pending_imports": len(pending_parent_ids) + len(stale_fetch_ids),
+    }
 
 
 def _run_single_object_import(
@@ -629,6 +1023,7 @@ def _run_single_object_import(
 
         data_owner = Organisation.objects.get(uuid=data_owner_id)
         importer = importer_class(bro_id, data_owner)
+        importer.defer_rate_limits = True
         importer.run(force=force)
 
         # Atomically increment progress so concurrent tasks don't overwrite each other
@@ -717,6 +1112,7 @@ def finalize_bulk_import_task(
     import_task.log = summary
     import_task.save(update_fields=["status", "progress", "log"])
     logger.info(f"finalize_bulk_import_task: {summary}")
+    _release_import_task_lock(import_task_instance_uuid)
 
 
 # ---------------------------------------------------------------------------

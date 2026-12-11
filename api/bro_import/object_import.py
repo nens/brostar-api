@@ -98,6 +98,7 @@ class ObjectImporter(ABC):
 
     bro_domain: str
     bro_category: str = "gm"
+    defer_rate_limits: bool = False
 
     def __init__(self, bro_id: str, data_owner: Organisation) -> None:
         if not bro_id.startswith(self.bro_domain):
@@ -1228,6 +1229,8 @@ class GLDObjectImporter(ObjectImporter):
         for attempt in range(max_retries + 1):
             r = self.s.get(url=url)
             if r.status_code == 429:
+                if self.defer_rate_limits:
+                    r.raise_for_status()
                 if attempt == max_retries:
                     r.raise_for_status()
                 wait_time = int(r.headers.get("Retry-After", 5))
@@ -1253,6 +1256,8 @@ class GLDObjectImporter(ObjectImporter):
         for attempt in range(max_retries + 1):
             r = self.s.get(url=url)
             if r.status_code == 429:
+                if self.defer_rate_limits:
+                    r.raise_for_status()
                 if attempt == max_retries:
                     r.raise_for_status()
                 wait_time = int(r.headers.get("Retry-After", 5))
