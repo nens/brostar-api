@@ -18,6 +18,10 @@ from api.bro_upload.bronhouderportaal_v3 import send_with_bearer
 
 logger = logging.getLogger("general")
 
+INVALID_BRO_CREDENTIALS_ERROR = (
+    "Ingestelde gebruikers en wachtwoord tokens kloppen niet volgens de BRO."
+)
+
 retry_strategy = Retry(
     total=5,  # total number of retries
     backoff_factor=2,  # exponential backoff: 1s, 2s, 4s...
@@ -189,6 +193,11 @@ def validate_xml_file(
                     "errors": [
                         f"Het gebruikte token is niet gemachtigd voor project {project_number}"
                     ],
+                }
+            case 400 if e.response is not None and "invalid_grant" in e.response.text:
+                return {
+                    "status": status,
+                    "errors": [INVALID_BRO_CREDENTIALS_ERROR],
                 }
             case 403:
                 return {

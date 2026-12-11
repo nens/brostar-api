@@ -1,5 +1,8 @@
 from unittest import mock
 
+import pytest
+from celery.exceptions import Retry
+
 from api.tasks import (
     check_delivery_status_task,
     deliver_xml_file_task,
@@ -28,6 +31,34 @@ def test_validate_xml_file_task_valid(mock_create, mock_validate, mock_get):
         mock_instance.project_number,
     )
     assert mock_instance.save.called
+
+
+def test_validate_xml_file_task_logs_invalid_bro_credentials_in_upload_task():
+    credential_error = (
+        "Ingestelde gebruikers en wachtwoord tokens kloppen niet volgens de BRO."
+    )
+    mock_instance = mock.Mock()
+
+    with (
+        mock.patch(
+            "api.tasks.api_models.UploadTask.objects.get",
+            return_value=mock_instance,
+        ),
+        mock.patch(
+            "api.tasks.utils.validate_xml_file",
+            return_value={"status": "NIET-VALIDE", "errors": [credential_error]},
+        ),
+        mock.patch(
+            "api.bro_upload.object_upload.XMLGenerator.create_xml_file",
+            return_value="<xml>data</xml>",
+        ),
+    ):
+        result = validate_xml_file_task("uuid")
+
+    assert result is None
+    assert mock_instance.status == "FAILED"
+    assert mock_instance.log == credential_error
+    assert mock_instance.bro_errors == [credential_error]
 
 
 @mock.patch("api.tasks.api_models.UploadTask.objects.get")
@@ -187,6 +218,31 @@ def test_check_delivery_status_task_delivered(mock_get, mock_check_status):
 
     # Function returns the same context on success
     assert result == context
+
+
+@mock.patch("api.tasks.check_delivery_status_task.retry")
+@mock.patch("api.tasks.utils.check_delivery_status", return_value=None)
+@mock.patch("api.tasks.api_models.UploadTask.objects.get")
+def test_check_delivery_status_task_retries_when_delivery_info_missing(
+    mock_get, mock_check_status, mock_retry
+):
+    mock_instance = mock.Mock()
+    mock_get.return_value = mock_instance
+    mock_retry.side_effect = Retry()
+
+    context = {
+        "upload_task_instance_uuid": "uuid",
+        "delivery_url": "url",
+    }
+
+    with pytest.raises(Retry):
+        check_delivery_status_task.run(context)
+
+    mock_check_status.assert_called_once()
+    mock_retry.assert_called_once()
+    assert mock_retry.call_args.kwargs["countdown"] == 5
+    assert "Delivery not ready" in str(mock_retry.call_args.kwargs["exc"])
+    assert "geen informatie" in mock_instance.log
 
 
 # @mock.patch("api.tasks.api_models.UploadTask.objects.get")
