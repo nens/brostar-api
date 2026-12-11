@@ -223,17 +223,17 @@
           </cptcom:cptResult>
         </cptcom:conePenetrationTest>
         {% for dissipationTest in sourcedocs_data.conePenetrometerSurvey.dissipationTests %}
-        <cptcom:dissipationTest gml:id="id_0006">
+        <cptcom:dissipationTest gml:id="id_dissipation_{{ forloop.counter }}">
           <om:phenomenonTime>
-            <gml:TimeInstant gml:id="id_0007" frame="#ISO-8601">
+            <gml:TimeInstant gml:id="id_dissipation_time_{{ forloop.counter }}" frame="#ISO-8601">
               <gml:timePosition frame="#ISO-8601">{{ dissipationTest.phenomenonTime }}</gml:timePosition>
             </gml:TimeInstant>
           </om:phenomenonTime>
-          <om:resultTime xlin:href="#id_0007" />
+          <om:resultTime xlin:href="#id_dissipation_time_{{ forloop.counter }}" />
           <om:procedure xsi:nil="true" />
           <om:observedProperty xsi:nil="true" />
           <om:featureOfInterest xsi:nil="true" />
-          <cptcom:disResult id="id_0009">
+          <cptcom:disResult id="id_dissipation_result_{{ forloop.counter }}">
             <swe:elementCount>
               <swe:Count>
                 <swe:value>{{ dissipationTest.dissipationTestResult.elementCount }}</swe:value>

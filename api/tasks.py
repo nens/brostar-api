@@ -90,9 +90,14 @@ def validate_xml_file_task(upload_task_instance_uuid: str):
         "U bent niet als dataleverancier van dit object geregistreerd."
     ]:
         upload_task_instance.progress = 50.0
-        upload_task_instance.log = "XML is niet geldig"
+        errors = validation_response["errors"]
+        upload_task_instance.log = (
+            errors[0]
+            if errors == [utils.INVALID_BRO_CREDENTIALS_ERROR]
+            else "XML is niet geldig"
+        )
         upload_task_instance.status = "FAILED"
-        upload_task_instance.bro_errors = validation_response["errors"]
+        upload_task_instance.bro_errors = errors
         upload_task_instance.save(
             update_fields=["progress", "log", "status", "bro_errors"]
         )
@@ -217,32 +222,39 @@ def check_delivery_status_task(self, context):
     delivery_info = utils.check_delivery_status(
         context["delivery_url"], bro_username, bro_password
     )
-    errors = delivery_info["brondocuments"][0]["errors"]
+    if not delivery_info:
+        upload_task_instance.log = "Bij het controleren van de levering, geen informatie op kunnen halen. Probeer het later opnieuw."
+        upload_task_instance.save(update_fields=["log"])
 
-    if errors:
-        upload_task_instance.status = "FAILED"
-        upload_task_instance.log = "Error after delivery"
-        upload_task_instance.bro_errors = f"{errors}"
-        upload_task_instance.save(update_fields=["status", "log", "bro_errors"])
-        return
+    if delivery_info:
+        errors = delivery_info.get("brondocuments", [{}])[0].get("errors")
 
-    if (
-        delivery_info["status"] == "DOORGELEVERD"
-        and delivery_info["brondocuments"][0]["status"] == "OPGENOMEN_LVBRO"
-    ):
-        bro_id = delivery_info["brondocuments"][0]["broId"]
-        upload_task_instance.bro_id = bro_id
-        upload_task_instance.status = "COMPLETED"
-        upload_task_instance.log = f"Upload geslaagd: {bro_id}"
-        upload_task_instance.progress = 100.0
-        upload_task_instance.save(update_fields=["progress", "log", "bro_id", "status"])
+        if errors:
+            upload_task_instance.status = "FAILED"
+            upload_task_instance.log = "Error after delivery"
+            upload_task_instance.bro_errors = f"{errors}"
+            upload_task_instance.save(update_fields=["status", "log", "bro_errors"])
+            return
 
-        organisation = upload_task_instance.data_owner
-        if organisation is not None:
-            organisation.request_count += 1
-            organisation.save(update_fields=["request_count"])
+        if (
+            delivery_info["status"] == "DOORGELEVERD"
+            and delivery_info["brondocuments"][0]["status"] == "OPGENOMEN_LVBRO"
+        ):
+            bro_id = delivery_info["brondocuments"][0]["broId"]
+            upload_task_instance.bro_id = bro_id
+            upload_task_instance.status = "COMPLETED"
+            upload_task_instance.log = f"Upload geslaagd: {bro_id}"
+            upload_task_instance.progress = 100.0
+            upload_task_instance.save(
+                update_fields=["progress", "log", "bro_id", "status"]
+            )
 
-        return context
+            organisation = upload_task_instance.data_owner
+            if organisation is not None:
+                organisation.request_count += 1
+                organisation.save(update_fields=["request_count"])
+
+            return context
 
     # If not completed and not errors, raise exception to trigger auto-retry
     retry_count = self.request.retries + 1
@@ -253,8 +265,9 @@ def check_delivery_status_task(self, context):
         total_time = round(total_time / 60, 1)
         unit = "minutes"
 
-    upload_task_instance.log = f"XML aangeleverd: na status controle ({retry_count} - {total_time} {unit}) nog geen uitslag."
-    upload_task_instance.save(update_fields=["log"])
+    if delivery_info:
+        upload_task_instance.log = f"XML aangeleverd: na status controle ({retry_count} - {total_time} {unit}) nog geen uitslag."
+        upload_task_instance.save(update_fields=["log"])
 
     # This will be called automatically when max_retries is exceeded
     if self.request.retries >= self.max_retries:
