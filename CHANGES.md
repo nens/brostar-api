@@ -8,6 +8,8 @@
 -   Enhancement [UploadTask]: Automatically append ` (n)` to the requestReference if the upload was already registered by the BRO.
 -   Feature [GMW]: Comparison endpoint `uploadtasks/gmw/<bro_id>/comparison/` that compares the current state of a well with the BRO and creates registrations or corrections for the differences.
 -   Bugfix [UploadTasks]: fix delivery check if no connection could be made.
+-   Chore [Dependencies]: Bump nens-auth-client to address a deprecation warning.
+
 
 ## 1.86 (2026-12-01)
 
