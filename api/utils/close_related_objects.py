@@ -60,7 +60,26 @@ def create_follow_up(
 
     Regime and accountable party come from the registration itself (GLD, FRD
     or GMN), and from the removal when the registration has none.
+
+    Skipped when a task of this type for this registration already exists,
+    whatever its status: the signal runs on every save of a completed
+    removal, and a failed follow-up is retried by the user, not by BROSTAR.
     """
+    sourcedocument_data = sourcedocument_data or {}
+    existing = UploadTask.objects.filter(
+        data_owner=removal.data_owner,
+        registration_type=registration_type,
+        metadata__broId=registration.bro_id,
+    )
+    if "measuringPointCode" in sourcedocument_data:
+        # All points of a net share its broId; the code tells them apart.
+        existing = existing.filter(
+            sourcedocument_data__measuringPointCode=sourcedocument_data[
+                "measuringPointCode"
+            ]
+        )
+    if existing.exists():
+        return
     UploadTask.objects.create(
         data_owner=removal.data_owner,
         project_number=removal.project_number,
@@ -75,5 +94,5 @@ def create_follow_up(
             or removal.metadata.get("deliveryAccountableParty"),
             "broId": registration.bro_id,
         },
-        sourcedocument_data=sourcedocument_data or {},
+        sourcedocument_data=sourcedocument_data,
     )

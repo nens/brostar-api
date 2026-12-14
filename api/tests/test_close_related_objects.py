@@ -113,6 +113,49 @@ def test_removal_ends_the_measuring_point_on_the_well(
 
 
 @pytest.mark.django_db
+def test_saving_the_removal_again_creates_nothing_twice(
+    organisation, gmw, gld, frd, measuringpoint, celery
+):
+    removal = remove_well(organisation)
+    # Any later save of the completed task runs the signal again,
+    # for instance someone saving it in the admin.
+    removal.log = "opnieuw opgeslagen"
+    removal.save()
+
+    for registration_type in [
+        "GLD_Closure",
+        "FRD_Closure",
+        "GMN_MeasuringPointEndDate",
+    ]:
+        assert (
+            UploadTask.objects.filter(registration_type=registration_type).count() == 1
+        )
+
+
+@pytest.mark.django_db
+def test_each_tube_in_the_same_net_gets_its_own_end_date(
+    organisation, gmw, gmn, celery
+):
+    for code, tube in [("TUBE1", "1"), ("TUBE2", "2")]:
+        Measuringpoint.objects.create(
+            data_owner=organisation,
+            gmn=gmn,
+            measuringpoint_code=code,
+            gmw_bro_id=WELL,
+            tube_number=tube,
+            event_type="GMN_MeasuringPoint",
+        )
+
+    remove_well(organisation)
+
+    ends = UploadTask.objects.filter(registration_type="GMN_MeasuringPointEndDate")
+    assert sorted(end.sourcedocument_data["measuringPointCode"] for end in ends) == [
+        "TUBE1",
+        "TUBE2",
+    ]
+
+
+@pytest.mark.django_db
 def test_only_current_measuring_points_are_ended(organisation, gmw, gmn, celery):
     def row(code, **fields):
         Measuringpoint.objects.create(
