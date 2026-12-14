@@ -37,6 +37,7 @@ def remove_well(organisation):
         registration_type="GMW_Removal",
         request_type="registration",
         status="COMPLETED",
+        log=f"Upload geslaagd: {WELL}",
         bro_id=WELL,
         metadata={
             "requestReference": "verwijdering",
@@ -130,6 +131,42 @@ def test_saving_the_removal_again_creates_nothing_twice(
         assert (
             UploadTask.objects.filter(registration_type=registration_type).count() == 1
         )
+
+
+@pytest.mark.django_db
+def test_the_removal_log_shows_created_and_skipped_follow_ups(
+    organisation, gmw, gld, frd, measuringpoint, celery
+):
+    # The FRD was already closed through BROSTAR before.
+    UploadTask.objects.create(
+        data_owner=organisation,
+        project_number="1255",
+        bro_domain="FRD",
+        registration_type="FRD_Closure",
+        request_type="registration",
+        status="COMPLETED",
+        metadata={"broId": "FRD123456789"},
+    )
+
+    removal = remove_well(organisation)
+
+    removal.refresh_from_db()
+    assert removal.log == (
+        "Upload geslaagd: GMW123456789\n"
+        "Vervolgtaken: GLD_Closure GLD123456789, "
+        "GMN_MeasuringPointEndDate GMN123456789 MP123456. "
+        "Overgeslagen, er is al een taak: FRD_Closure FRD123456789."
+    )
+
+
+@pytest.mark.django_db
+def test_the_removal_log_says_when_nothing_hangs_on_the_well(organisation, gmw, celery):
+    removal = remove_well(organisation)
+
+    removal.refresh_from_db()
+    assert removal.log == (
+        "Upload geslaagd: GMW123456789\nGeen gekoppelde registraties gevonden."
+    )
 
 
 @pytest.mark.django_db
