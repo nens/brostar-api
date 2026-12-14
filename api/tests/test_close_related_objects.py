@@ -1,5 +1,6 @@
 """A GMW_Removal with closeRelatedObjects closes what hangs on the well (#244)."""
 
+from datetime import date
 from unittest import mock
 
 import pytest
@@ -7,10 +8,14 @@ import pytest
 from api import signals
 from api.models import UploadTask
 from api.tests import fixtures
+from gmn.models import Measuringpoint
 
 organisation = fixtures.organisation
 gmw = fixtures.gmw
 gld = fixtures.gld
+frd = fixtures.frd
+gmn = fixtures.gmn
+measuringpoint = fixtures.measuringpoint
 
 WELL = "GMW123456789"  # bro_id of the gmw fixture
 
@@ -23,16 +28,8 @@ def celery(monkeypatch):
     return upload
 
 
-def remove_well(organisation, close_related_objects=True):
-    """A GMW_Removal that the BRO has just accepted."""
-    metadata = {
-        "requestReference": "verwijdering",
-        "qualityRegime": "IMBRO",
-        "deliveryAccountableParty": "87654321",
-        "broId": WELL,
-    }
-    if close_related_objects:
-        metadata["closeRelatedObjects"] = True
+def remove_well(organisation):
+    """A GMW_Removal that the BRO has just accepted; nothing ticked."""
     return UploadTask.objects.create(
         data_owner=organisation,
         project_number="1255",
@@ -41,13 +38,18 @@ def remove_well(organisation, close_related_objects=True):
         request_type="registration",
         status="COMPLETED",
         bro_id=WELL,
-        metadata=metadata,
+        metadata={
+            "requestReference": "verwijdering",
+            "qualityRegime": "IMBRO",
+            "deliveryAccountableParty": "87654321",
+            "broId": WELL,
+        },
         sourcedocument_data={"eventDate": "2026-03-01"},
     )
 
 
 @pytest.mark.django_db
-def test_removal_with_flag_closes_the_gld_on_the_well(organisation, gmw, gld, celery):
+def test_removal_closes_the_gld_on_the_well(organisation, gmw, gld, celery):
     remove_well(organisation)
 
     closure = UploadTask.objects.get(registration_type="GLD_Closure")
@@ -67,7 +69,72 @@ def test_removal_with_flag_closes_the_gld_on_the_well(organisation, gmw, gld, ce
 
 
 @pytest.mark.django_db
-def test_removal_without_flag_closes_nothing(organisation, gmw, gld, celery):
-    remove_well(organisation, close_related_objects=False)
+def test_removal_closes_the_frd_on_the_well(organisation, gmw, frd, celery):
+    remove_well(organisation)
 
-    assert not UploadTask.objects.exclude(registration_type="GMW_Removal").exists()
+    closure = UploadTask.objects.get(registration_type="FRD_Closure")
+    assert closure.bro_domain == "FRD"
+    assert closure.request_type == "registration"
+    assert closure.project_number == "1255"
+    assert closure.metadata == {
+        "requestReference": "FRD_Closure_FRD123456789_na_GMW123456789",
+        "qualityRegime": "IMBRO/A",
+        "deliveryAccountableParty": "87654321",
+        "broId": "FRD123456789",
+    }
+    assert closure.sourcedocument_data == {}
+
+
+@pytest.mark.django_db
+def test_removal_ends_the_measuring_point_on_the_well(
+    organisation, gmw, measuringpoint, celery
+):
+    remove_well(organisation)
+
+    end = UploadTask.objects.get(registration_type="GMN_MeasuringPointEndDate")
+    assert end.bro_domain == "GMN"
+    assert end.request_type == "registration"
+    assert end.project_number == "1255"
+    assert end.metadata == {
+        "requestReference": (
+            "GMN_MeasuringPointEndDate_GMN123456789_MP123456_na_GMW123456789"
+        ),
+        "qualityRegime": "IMBRO/A",
+        "deliveryAccountableParty": "87654321",
+        "broId": "GMN123456789",
+    }
+    assert end.sourcedocument_data == {
+        "eventDate": "2026-03-01",
+        "measuringPointCode": "MP123456",
+        # The well and tube, so that BROSTAR can update its own measuring point.
+        "broId": "GMW123456789",
+        "tubeNumber": 1,
+    }
+
+
+@pytest.mark.django_db
+def test_only_current_measuring_points_are_ended(organisation, gmw, gmn, celery):
+    def row(code, **fields):
+        Measuringpoint.objects.create(
+            data_owner=organisation,
+            gmn=gmn,
+            measuringpoint_code=code,
+            gmw_bro_id=WELL,
+            tube_number="1",
+            **{"event_type": "GMN_MeasuringPoint", **fields},
+        )
+
+    row("CURRENT")
+    # Moved to a new well before the removal: its old row got a tube end date.
+    row("MOVED", tube_end_date=date(2026, 2, 28))
+    # Ended earlier through BROSTAR: the old row got the end date, and an
+    # extra row for the end date itself has no end dates at all.
+    row("ENDED", measuringpoint_end_date=date(2025, 1, 1))
+    row("ENDED", event_type="GMN_MeasuringPointEndDate")
+
+    remove_well(organisation)
+
+    ends = UploadTask.objects.filter(registration_type="GMN_MeasuringPointEndDate")
+    assert [end.sourcedocument_data["measuringPointCode"] for end in ends] == [
+        "CURRENT"
+    ]

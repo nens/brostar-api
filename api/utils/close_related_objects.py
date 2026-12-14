@@ -1,25 +1,66 @@
 """After a well removal, close what hangs on that well (#244)."""
 
 from api.models import UploadTask
+from frd.models import FRD
 from gld.models import GLD
+from gmn.models import Measuringpoint
 
 
 def close_related_objects(removal: UploadTask) -> None:
     """Create an upload task per registration on the removed well.
 
-    Only when the user ticked closeRelatedObjects: a removed well is often
-    replaced, and its measuring point then moves to the new well instead.
+    This always happens. A measuring point that should move to a replacement
+    well must be moved (GMN_TubeReference) before the removal: then it no
+    longer counts as current and is left alone.
     """
-    if not removal.metadata.get("closeRelatedObjects"):
-        return
-    for gld in GLD.objects.filter(
-        gmw_bro_id=removal.bro_id, data_owner=removal.data_owner
-    ):
-        create_follow_up(removal, "GLD", "GLD_Closure", gld)
+    on_this_well = {"gmw_bro_id": removal.bro_id, "data_owner": removal.data_owner}
+    for gld in GLD.objects.filter(**on_this_well):
+        create_follow_up(removal, "GLD", "GLD_Closure", gld, gld.bro_id)
+    for frd in FRD.objects.filter(**on_this_well):
+        create_follow_up(removal, "FRD", "FRD_Closure", frd, frd.bro_id)
+    for point in current_measuring_points(on_this_well):
+        create_follow_up(
+            removal,
+            "GMN",
+            "GMN_MeasuringPointEndDate",
+            point.gmn,
+            f"{point.gmn.bro_id}_{point.measuringpoint_code}",
+            {
+                "eventDate": removal.sourcedocument_data.get("eventDate"),
+                "measuringPointCode": point.measuringpoint_code,
+                "broId": point.gmw_bro_id,
+                "tubeNumber": int(point.tube_number),
+            },
+        )
 
 
-def create_follow_up(removal: UploadTask, domain: str, registration_type: str, obj):
-    """One upload task, in the project and organisation of the removal."""
+def current_measuring_points(on_this_well: dict):
+    """Measuring points that still refer to the well.
+
+    A point that already moved to another well has a tube end date, one that
+    ended has an end date. After an end date BROSTAR also stores a row for
+    the end date itself, without end dates: that one does not count either.
+    """
+    return Measuringpoint.objects.filter(
+        **on_this_well,
+        tube_end_date__isnull=True,
+        measuringpoint_end_date__isnull=True,
+    ).exclude(event_type="GMN_MeasuringPointEndDate")
+
+
+def create_follow_up(
+    removal: UploadTask,
+    domain: str,
+    registration_type: str,
+    registration,
+    reference: str,
+    sourcedocument_data: dict | None = None,
+) -> None:
+    """One upload task, in the project and organisation of the removal.
+
+    Regime and accountable party come from the registration itself (GLD, FRD
+    or GMN), and from the removal when the registration has none.
+    """
     UploadTask.objects.create(
         data_owner=removal.data_owner,
         project_number=removal.project_number,
@@ -27,12 +68,12 @@ def create_follow_up(removal: UploadTask, domain: str, registration_type: str, o
         registration_type=registration_type,
         request_type="registration",
         metadata={
-            "requestReference": f"{registration_type}_{obj.bro_id}_na_{removal.bro_id}",
-            "qualityRegime": obj.quality_regime
+            "requestReference": f"{registration_type}_{reference}_na_{removal.bro_id}",
+            "qualityRegime": registration.quality_regime
             or removal.metadata.get("qualityRegime"),
-            "deliveryAccountableParty": obj.delivery_accountable_party
+            "deliveryAccountableParty": registration.delivery_accountable_party
             or removal.metadata.get("deliveryAccountableParty"),
-            "broId": obj.bro_id,
+            "broId": registration.bro_id,
         },
-        sourcedocument_data={},
+        sourcedocument_data=sourcedocument_data or {},
     )

@@ -258,7 +258,7 @@ def post_save_upload_task(sender, instance: UploadTask, created, **kwargs):
         and instance.request_type in ["registration", "insert"]
         and instance.data_owner
     ):
-        # A removed well: end or close what hangs on it, if the user asked.
+        # A removed well: end or close what hangs on it (GMN, GLD, FRD).
         if instance.registration_type == "GMW_Removal":
             close_related_objects(instance)
 
