@@ -6,33 +6,11 @@ from api.bro_upload.type_helpers import CorrectionReasonOptions
 from api.comparisons.gmn.serializers import today_nl
 from api.corrections.serializers import normalize_keys
 
-from . import compare as c
-
-GROUND_LEVEL_CAUSES = [
-    c.SHIFT,
-    c.GROUND_LEVEL,
-    c.GROUND_LEVEL_MEASURING,
-    c.POSITIONS,
-    c.POSITIONS_MEASURING,
-]
-TUBE_TOP_CAUSES = [
-    c.LENGTHENING,
-    c.SHORTENING,
-    c.POSITIONS,
-    c.POSITIONS_MEASURING,
-    c.INSERTION,
-]
-INSERTED_PART = [
-    "inserted_part_length",
-    "inserted_part_diameter",
-    "inserted_part_material",
-]
 CHANGE_FIELDS = [
     "owner",
     "well_head_protector",
     "ground_level_position",
     "ground_level_positioning_method",
-    "ground_level_registration_type",
     "related_surveys",
     "monitoring_tubes",
 ]
@@ -49,6 +27,11 @@ UNSUPPORTED = {
     "maintenance_responsible_party": NOT_PUBLIC,
     "geo_ohm_cables": NO_ELECTRODES,
     "electrodes": NO_ELECTRODES,
+    # Only unknown inside a tube: one GMW event has one date for all its tubes.
+    "event_date": (
+        "event_date geldt voor het hele request, dus voor alle velden en buizen. "
+        "Stuur per datum een apart request."
+    ),
 }
 NOT_COMPARED = (
     "Dit veld wordt niet vergeleken. Velden die alleen in de inrichting staan, "
@@ -72,33 +55,20 @@ class ComparisonTubeSerializer(serializers.Serializer):
     tube_status = serializers.CharField(required=False)
     tube_top_position = serializers.FloatField(required=False)
     tube_top_positioning_method = serializers.CharField(required=False)
-    tube_top_registration_type = serializers.ChoiceField(
-        TUBE_TOP_CAUSES, required=False
-    )
+    # True: lengthened or shortened, false: only measured again. Gives the cause.
+    tube_changed = serializers.BooleanField(required=False)
     plain_tube_part_length = serializers.FloatField(required=False)
-    inserted_part_length = serializers.FloatField(required=False)
-    inserted_part_diameter = serializers.IntegerField(required=False)
-    inserted_part_material = serializers.CharField(required=False)
 
     def to_internal_value(self, data: Any) -> Any:
         _reject_unknown(self, data)
         return super().to_internal_value(data)
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
-        number = attrs["tube_number"]
-        cause = attrs.get("tube_top_registration_type")
-        if cause and "tube_top_position" not in attrs:
+        if "tube_changed" in attrs and "tube_top_position" not in attrs:
             raise serializers.ValidationError(
-                f"buis {number}: tube_top_registration_type hoort bij "
+                f"buis {attrs['tube_number']}: tube_changed hoort bij "
                 "tube_top_position."
             )
-        if cause == c.INSERTION:
-            missing = [key for key in INSERTED_PART if key not in attrs]
-            if missing:
-                raise serializers.ValidationError(
-                    f"buis {number}: bij {c.INSERTION} zijn ook "
-                    f"{', '.join(missing)} verplicht."
-                )
         return attrs
 
 
@@ -114,9 +84,6 @@ class GMWComparisonSerializer(serializers.Serializer):
     well_head_protector = serializers.CharField(required=False)
     ground_level_position = serializers.FloatField(required=False)
     ground_level_positioning_method = serializers.CharField(required=False)
-    ground_level_registration_type = serializers.ChoiceField(
-        GROUND_LEVEL_CAUSES, required=False
-    )
     related_surveys = serializers.ListField(
         child=serializers.RegexField(
             r"^(BHR|CPT)\d{12}$",
@@ -150,12 +117,5 @@ class GMWComparisonSerializer(serializers.Serializer):
                     f"{', '.join(others)} weg en stuur die in een eigen request."
                 )
             return attrs
-        if (
-            "ground_level_registration_type" in attrs
-            and "ground_level_position" not in attrs
-        ):
-            raise serializers.ValidationError(
-                "ground_level_registration_type hoort bij ground_level_position."
-            )
         attrs.setdefault("event_date", today_nl())
         return attrs
