@@ -97,74 +97,77 @@ def test_tube_statuses_on_one_date_are_one_task(gmw):
     ]
 
 
-def test_ground_level_needs_a_cause(gmw):
-    _, errors = run(gmw, ground_level_position=1.2)
-    assert_error(errors, "geef de oorzaak")
-
-
-def test_ground_level_needs_a_method(gmw):
-    _, errors = run(
-        gmw, ground_level_position=1.2, ground_level_registration_type="GMW_Shift"
-    )
-    assert_error(errors, "geef de meetmethode")
-
-
-def test_shift(gmw):
-    action = only_action(
-        *run(
-            gmw,
-            ground_level_position=1.98,
-            ground_level_registration_type="GMW_Shift",
-            ground_level_positioning_method=METHOD,
-        )
-    )
-    assert action.registration_type == "GMW_Shift"
+def test_ground_level_change_is_a_measurement_with_the_method_from_the_bro(gmw):
+    action = only_action(*run(gmw, ground_level_position=1.2))
+    assert action.registration_type == "GMW_GroundLevelMeasuring"
     assert action.sourcedocument == {
         "eventDate": "2026-12-01",
-        "groundLevelPosition": 1.98,
+        "groundLevelPosition": 1.2,
         "groundLevelPositioningMethod": METHOD,
     }
 
 
-def test_lengthening_calculates_the_plain_tube_part(gmw):
+@pytest.mark.parametrize(
+    "position, registration_type",
+    [(1.98, "GMW_GroundLevelMeasuring"), (1.99, "GMW_Shift"), (0.97, "GMW_Shift")],
+)
+def test_ground_level_change_above_50_cm_is_a_shift(gmw, position, registration_type):
+    action = only_action(*run(gmw, ground_level_position=position))
+    assert action.registration_type == registration_type
+
+
+def test_method_needed_when_the_bro_has_none(gmw):
+    gmw = dataclasses.replace(gmw, ground_level_positioning_method=None)
+    _, errors = run(gmw, ground_level_position=1.2)
+    assert_error(errors, "de BRO kent geen meetmethode")
+
+
+def test_tube_top_needs_tube_changed(gmw):
+    _, errors = run(gmw, monitoring_tubes=[tube(1, tube_top_position=2.58)])
+    assert_error(errors, "buis 1, tube_top_position: geef tube_changed")
+
+
+@pytest.mark.parametrize(
+    "position, registration_type, length",
+    [(2.58, "GMW_Lengthening", 10.8), (2.08, "GMW_Shortening", 10.3)],
+)
+def test_changed_tube_follows_the_direction(gmw, position, registration_type, length):
     action = only_action(
         *run(
             gmw,
-            monitoring_tubes=[
-                tube(
-                    1,
-                    tube_top_position=2.58,
-                    tube_top_registration_type="GMW_Lengthening",
-                    tube_top_positioning_method=METHOD,
-                )
-            ],
+            monitoring_tubes=[tube(1, tube_top_position=position, tube_changed=True)],
         )
     )
+    assert action.registration_type == registration_type
     assert action.sourcedocument["monitoringTubes"] == [
         {
             "tubeNumber": 1,
-            "tubeTopPosition": 2.58,
+            "tubeTopPosition": position,
             "tubeTopPositioningMethod": METHOD,
-            "plainTubePartLength": 10.8,
+            "plainTubePartLength": length,
         }
     ]
     fields = [change["field"] for change in action.to_dict()["changes"]]
     assert fields == ["tube_top_position", "plain_tube_part_length"]
 
 
-def test_lengthening_must_go_up(gmw):
-    _, errors = run(
-        gmw,
-        monitoring_tubes=[
-            tube(
-                1,
-                tube_top_position=2.0,
-                tube_top_registration_type="GMW_Lengthening",
-                tube_top_positioning_method=METHOD,
-            )
-        ],
+def test_measured_tubes_and_ground_level_are_one_document(gmw):
+    action = only_action(
+        *run(
+            gmw,
+            ground_level_position=1.5,
+            monitoring_tubes=[
+                tube(1, tube_top_position=2.3, tube_changed=False),
+                tube(2, tube_top_position=2.35, tube_changed=False),
+            ],
+        )
     )
-    assert_error(errors, "moet de bovenkant buis hoger")
+    assert action.registration_type == "GMW_PositionsMeasuring"
+    assert action.sourcedocument["groundLevelPosition"] == 1.5
+    assert action.sourcedocument["monitoringTubes"] == [
+        {"tubeNumber": 1, "tubeTopPosition": 2.3, "tubeTopPositioningMethod": METHOD},
+        {"tubeNumber": 2, "tubeTopPosition": 2.35, "tubeTopPositioningMethod": METHOD},
+    ]
 
 
 def test_wrong_plain_tube_part_length(gmw):
@@ -174,8 +177,7 @@ def test_wrong_plain_tube_part_length(gmw):
             tube(
                 1,
                 tube_top_position=2.08,
-                tube_top_registration_type="GMW_Shortening",
-                tube_top_positioning_method=METHOD,
+                tube_changed=True,
                 plain_tube_part_length=10.5,
             )
         ],
@@ -186,113 +188,6 @@ def test_wrong_plain_tube_part_length(gmw):
 def test_plain_tube_part_only_changes_with_lengthening(gmw):
     _, errors = run(gmw, monitoring_tubes=[tube(1, plain_tube_part_length=11.0)])
     assert_error(errors, "verandert alleen bij")
-
-
-def test_insertion(gmw):
-    action = only_action(
-        *run(
-            gmw,
-            monitoring_tubes=[
-                tube(
-                    2,
-                    tube_top_position=2.4,
-                    tube_top_registration_type="GMW_Insertion",
-                    tube_top_positioning_method=METHOD,
-                    inserted_part_length=3.0,
-                    inserted_part_diameter=20,
-                    inserted_part_material="pvc",
-                )
-            ],
-        )
-    )
-    assert action.registration_type == "GMW_Insertion"
-    assert action.sourcedocument["monitoringTubes"][0]["insertedPartLength"] == 3.0
-
-
-def test_ground_level_natural_on_a_stable_well(gmw):
-    action = only_action(
-        *run(
-            gmw,
-            ground_level_position=1.3,
-            ground_level_registration_type="GMW_GroundLevel",
-            ground_level_positioning_method=METHOD,
-        )
-    )
-    assert action.sourcedocument["wellStability"] == "stabielNAP"
-
-
-def test_positions_needs_an_unstable_well(gmw):
-    _, errors = run(
-        gmw,
-        ground_level_position=1.3,
-        ground_level_registration_type="GMW_Positions",
-        ground_level_positioning_method=METHOD,
-    )
-    assert_error(errors, "alleen bij een instabiele put")
-
-
-def test_positions_needs_ground_level_and_all_tubes(gmw):
-    gmw = dataclasses.replace(gmw, well_stability="instabiel")
-    _, errors = run(
-        gmw,
-        monitoring_tubes=[
-            tube(
-                1,
-                tube_top_position=2.0,
-                tube_top_registration_type="GMW_Positions",
-                tube_top_positioning_method=METHOD,
-            )
-        ],
-    )
-    assert_error(errors, "geef het maaiveld en alle buizen (1, 2)")
-
-
-def test_positions_includes_unchanged_tubes(gmw):
-    gmw = dataclasses.replace(gmw, well_stability="instabiel")
-    action = only_action(
-        *run(
-            gmw,
-            ground_level_position=1.2,
-            ground_level_registration_type="GMW_Positions",
-            ground_level_positioning_method=METHOD,
-            monitoring_tubes=[
-                tube(
-                    1,
-                    tube_top_position=2.0,
-                    tube_top_registration_type="GMW_Positions",
-                    tube_top_positioning_method=METHOD,
-                ),
-                tube(
-                    2,
-                    tube_top_position=2.35,
-                    tube_top_registration_type="GMW_Positions",
-                    tube_top_positioning_method=METHOD,
-                ),
-            ],
-        )
-    )
-    assert action.registration_type == "GMW_Positions"
-    assert [t["tubeNumber"] for t in action.sourcedocument["monitoringTubes"]] == [1, 2]
-    assert action.sourcedocument["groundLevelPosition"] == 1.2
-
-
-def test_positions_measuring_needs_a_tube(gmw):
-    _, errors = run(
-        gmw,
-        ground_level_position=1.3,
-        ground_level_registration_type="GMW_PositionsMeasuring",
-        ground_level_positioning_method=METHOD,
-    )
-    assert_error(errors, "minstens één buis")
-
-
-def test_unchanged_height_with_cause_is_no_action(gmw):
-    actions, errors = run(
-        gmw,
-        ground_level_position=1.48,
-        ground_level_registration_type="GMW_Shift",
-    )
-    assert (actions, errors) == ([], [])
 
 
 def test_new_survey(gmw):
@@ -334,6 +229,7 @@ def test_tube_status_correction_keeps_the_other_tubes(gmw):
 
 
 def test_ground_level_correction_keeps_the_method(gmw):
+    # A correction keeps the type of the event; the derived cause plays no part.
     action = only_action(
         *run(gmw, event_date=date(2019, 6, 12), ground_level_position=1.5)
     )
@@ -344,16 +240,6 @@ def test_ground_level_correction_keeps_the_method(gmw):
         "groundLevelPosition": 1.5,
         "groundLevelPositioningMethod": METHOD,
     }
-
-
-def test_correction_with_another_cause(gmw):
-    _, errors = run(
-        gmw,
-        event_date=date(2019, 6, 12),
-        ground_level_position=1.5,
-        ground_level_registration_type="GMW_GroundLevelMeasuring",
-    )
-    assert_error(errors, "op 2019-06-12 staat een GMW_Shift")
 
 
 def test_height_from_lengthening_is_not_corrected(gmw):
