@@ -221,6 +221,12 @@ class ImportTask(models.Model):
     log = models.TextField(blank=True)
 
     progress = models.FloatField(blank=True, null=True)
+    current_id = models.CharField(
+        max_length=20,
+        blank=True,
+        null=True,
+        help_text="BRO-ID currently being imported. An interrupted import resumes here.",
+    )
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         if self.progress is not None:
@@ -232,74 +238,6 @@ class ImportTask(models.Model):
 
     def __str__(self) -> str:
         return f"{self.bro_domain} import - {self.data_owner}"
-
-
-class ImportTaskItem(models.Model):
-    """Tracks the state and retry schedule for one BRO ID in a bulk import."""
-
-    uuid = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    import_task = models.ForeignKey(
-        ImportTask, on_delete=models.CASCADE, related_name="items"
-    )
-    bro_id = models.CharField(max_length=20)
-    status = models.CharField(
-        max_length=20, choices=choices.STATUS_CHOICES, default="PENDING"
-    )
-    force_import = models.BooleanField(default=False)
-    attempt_count = models.PositiveIntegerField(default=0)
-    next_attempt_at = models.DateTimeField(null=True, blank=True)
-    processing_task_id = models.CharField(max_length=255, null=True, blank=True)
-    log = models.TextField(blank=True)
-    created = models.DateTimeField(auto_now_add=True)
-    updated = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        constraints = [
-            UniqueConstraint(
-                fields=["import_task", "bro_id"],
-                name="unique_import_task_bro_id",
-            )
-        ]
-        indexes = [
-            models.Index(
-                fields=["status", "updated"], name="import_item_status_updated_idx"
-            ),
-            models.Index(
-                fields=["status", "next_attempt_at"],
-                name="import_item_status_retry_idx",
-            ),
-        ]
-
-    def __str__(self) -> str:
-        return f"{self.bro_id} ({self.status})"
-
-
-class ImportTaskDomainLock(models.Model):
-    """Serializes bulk imports sharing a KVK and BRO domain."""
-
-    kvk_number = models.CharField(max_length=8, blank=True, default="")
-    bro_domain = models.CharField(max_length=8, choices=choices.BRO_DOMAIN_CHOICES)
-    active_import_task = models.ForeignKey(
-        ImportTask, null=True, blank=True, on_delete=models.SET_NULL
-    )
-
-    class Meta:
-        constraints = [
-            UniqueConstraint(
-                fields=["kvk_number", "bro_domain"],
-                name="unique_import_domain_lock",
-            )
-        ]
-
-
-class ImportDomainCooldown(models.Model):
-    """Stores the latest Retry-After deadline for a BRO domain."""
-
-    bro_domain = models.CharField(
-        max_length=8, choices=choices.BRO_DOMAIN_CHOICES, primary_key=True
-    )
-    retry_after_until = models.DateTimeField(null=True, blank=True)
-    updated = models.DateTimeField(auto_now=True)
 
 
 class ObjectImportTask(models.Model):

@@ -137,26 +137,12 @@ class BulkUploadAdmin(admin.ModelAdmin):
     list_filter = ("data_owner", "bulk_upload_type")
 
 
-class ImportTaskItemAdmin(admin.ModelAdmin):
-    list_display = (
-        "bro_id",
-        "import_task",
-        "status",
-        "attempt_count",
-        "next_attempt_at",
-        "updated",
-    )
-    list_filter = ("status", "import_task__bro_domain")
-    search_fields = ("bro_id", "import_task__kvk_number")
-
-
 admin.site.register(api_models.UserProfile)
 admin.site.register(api_models.InviteUser, InviteUserAdmin)
 admin.site.register(api_models.BroDomain, BroDomainAdmin)
 admin.site.register(api_models.Contract, ContractAdmin)
 admin.site.register(api_models.Organisation, OrganisationAdmin)
 admin.site.register(api_models.ImportTask)
-admin.site.register(api_models.ImportTaskItem, ImportTaskItemAdmin)
 admin.site.register(api_models.ObjectImportTask)
 admin.site.register(api_models.UploadTask, UploadTaskAdmin)
 admin.site.register(api_models.BulkUpload, BulkUploadAdmin)
