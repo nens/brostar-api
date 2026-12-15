@@ -16,6 +16,7 @@
 -   Chore [Dependencies]: Bump pre-commit version
 -   Chore [Files]: Cleanup unused files
 -   Chore [upload_datamodels]: Fix two Pydantic deprecation warnings.
+-   Chore [Docker]: Extend .dockerignore file.
 
 
 ## 1.86 (2026-12-01)
