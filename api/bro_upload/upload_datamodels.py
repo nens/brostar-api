@@ -2,7 +2,14 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from .type_helpers import (
     BroDomainOptions,
@@ -35,14 +42,11 @@ def to_camel(string: str) -> str:
 
 
 class CamelModel(BaseModel):
-    class Config:
-        validate_by_name = True
-        extra = "ignore"
-
-        # Ensure aliasing works for all fields with underscores
-        @staticmethod
-        def alias_generator(field_name: str) -> str:
-            return to_camel(field_name)
+    model_config = ConfigDict(
+        validate_by_name=True,
+        extra="ignore",
+        alias_generator=to_camel,
+    )
 
 
 ## Uploadtask models
@@ -511,14 +515,14 @@ class GLDAddition(CamelModel):
         return data
 
     @model_validator(mode="after")
-    def correct_air_pressure_compensation_type(cls, model):
-        if model.measurement_instrument_type not in ["druksensor", "stereoDruksensor"]:
-            model.air_pressure_compensation_type = None
+    def correct_air_pressure_compensation_type(self):
+        if self.measurement_instrument_type not in ["druksensor", "stereoDruksensor"]:
+            self.air_pressure_compensation_type = None
 
-        if model.air_pressure_compensation_type in ["", "None"]:
-            model.air_pressure_compensation_type = None
+        if self.air_pressure_compensation_type in ["", "None"]:
+            self.air_pressure_compensation_type = None
 
-        return model
+        return self
 
 
 class GLDClosure(CamelModel):

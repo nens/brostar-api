@@ -13,6 +13,7 @@
 -   Bugfix [ImportTask]: Add data_owner to FRD models, fix missing functions for GUF
 -   Bugfix [UploadTask]: fix delivery check if no connection could be made.
 -   Chore [Dependencies]: Bump nens-auth-client to address a deprecation warning.
+-   Chore [upload_datamodels]: Fix two Pydantic deprecation warnings.
 
 
 ## 1.86 (2026-12-01)
