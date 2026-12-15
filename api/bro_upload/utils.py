@@ -10,11 +10,10 @@ import defusedxml.ElementTree as DefusedET
 import polars as pl
 import requests
 from django.conf import settings
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 
 import api.models as api_models
 from api.bro_upload.bronhouderportaal_v3 import send_with_bearer
+from api.http_session import create_retry_session
 
 logger = logging.getLogger("general")
 
@@ -22,14 +21,8 @@ INVALID_BRO_CREDENTIALS_ERROR = (
     "Ingestelde gebruikers en wachtwoord tokens kloppen niet volgens de BRO."
 )
 
-retry_strategy = Retry(
-    total=5,  # total number of retries
-    backoff_factor=2,  # exponential backoff: 1s, 2s, 4s...
-    status_forcelist=[429, 500, 501, 502, 503, 504],  # retry on these codes
-    allowed_methods=["GET", "PATCH", "POST"],  # retry for POST as well (not default)
-    raise_on_status=False,
-)
-adapter = HTTPAdapter(max_retries=retry_strategy)
+# The upload steps are retried for POST and PATCH too, unlike the default.
+UPLOAD_RETRY_METHODS = ("GET", "PATCH", "POST")
 
 
 def simplify_validation_errors(errors: list[str]) -> dict[str, str]:
@@ -165,9 +158,7 @@ def validate_xml_file(
     """
     url = f"{settings.BRONHOUDERSPORTAAL_URL}/api/v3/{project_number}/validatie"
 
-    session = requests.Session()
-    session.mount("http://", adapter)
-    session.mount("https://", adapter)
+    session = create_retry_session(allowed_methods=UPLOAD_RETRY_METHODS)
 
     try:
         r = send_with_bearer(
@@ -243,9 +234,7 @@ def create_upload_url(
     """
     url = f"{settings.BRONHOUDERSPORTAAL_URL}/api/v3/{project_number}/uploads"
 
-    session = requests.Session()
-    session.mount("http://", adapter)
-    session.mount("https://", adapter)
+    session = create_retry_session(allowed_methods=UPLOAD_RETRY_METHODS)
 
     try:
         r = send_with_bearer(
@@ -298,9 +287,7 @@ def add_xml_to_upload(
     suffix = f" ({filename_suffix})" if filename_suffix else ""
     upload_url = f"{upload_url}/brondocumenten"
 
-    session = requests.Session()
-    session.mount("http://", adapter)
-    session.mount("https://", adapter)
+    session = create_retry_session(allowed_methods=UPLOAD_RETRY_METHODS)
 
     try:
         r = send_with_bearer(
@@ -345,9 +332,7 @@ def create_delivery(
         f"{settings.BRONHOUDERSPORTAAL_URL}/api/v3/{project_number}/leveringen"
     )
 
-    session = requests.Session()
-    session.mount("http://", adapter)
-    session.mount("https://", adapter)
+    session = create_retry_session(allowed_methods=UPLOAD_RETRY_METHODS)
 
     try:
         r = send_with_bearer(
@@ -374,9 +359,7 @@ def check_delivery_status(
 ) -> dict[str, Any] | None:
     """Checks the Delivery info. Step 4 of 4 in the upload process."""
 
-    session = requests.Session()
-    session.mount("http://", adapter)
-    session.mount("https://", adapter)
+    session = create_retry_session(allowed_methods=UPLOAD_RETRY_METHODS)
 
     try:
         r = send_with_bearer(

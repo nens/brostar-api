@@ -17,7 +17,7 @@ def mock_bro(mocker):
     mock_response = mocker.Mock()
     mock_response.status_code = 200
     mock_response.content = XML_PATH.read_bytes()
-    return mocker.patch("requests.get", return_value=mock_response)
+    return mocker.patch("requests.Session.get", return_value=mock_response)
 
 
 def test_history_importer_all_events_converted(mock_bro):
@@ -80,7 +80,7 @@ def test_history_importer_incomplete_construction_date(mocker, date_element, exp
     mock_response = mocker.Mock()
     mock_response.status_code = 200
     mock_response.content = xml
-    mocker.patch("requests.get", return_value=mock_response)
+    mocker.patch("requests.Session.get", return_value=mock_response)
 
     construction = hi.gmw_history_importer(BRO_ID)["events"][0]
 
