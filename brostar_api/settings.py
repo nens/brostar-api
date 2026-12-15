@@ -336,6 +336,12 @@ CELERY_BROKER_URL = "redis://redis:6379/0"
 CELERY_RESULT_BACKEND = "redis://redis:6379/0"
 # Auto-expire results after 1 day
 CELERY_RESULT_EXPIRES = 60 * 60 * 24
+CELERY_BEAT_SCHEDULE = {
+    "recover-bulk-imports-every-hour": {
+        "task": "api.tasks.recover_bulk_import_tasks",
+        "schedule": 60 * 60,
+    }
+}
 
 # New queue configuration
 CELERY_TASK_QUEUES = (
