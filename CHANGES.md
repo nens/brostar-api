@@ -10,6 +10,7 @@
 -   Enhancement [GMW]: Comparison derives the cause of a new height: `tube_changed` gives Lengthening/Shortening (true) or PositionsMeasuring (false), a ground level change above 50 cm gives Shift. A missing positioning method is taken from the BRO.
 -   Bugfix [UploadTasks]: fix delivery check if no connection could be made.
 -   Chore [Dependencies]: Bump nens-auth-client to address a deprecation warning.
+-   Chore [upload_datamodels]: Fix two Pydantic deprecation warnings.
 
 
 ## 1.86 (2026-12-01)
