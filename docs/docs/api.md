@@ -12,7 +12,7 @@ Een request op de BROSTAR API, inclusief een API Key, ziet er als volgt uit:
 import requests
 from requests.auth import HTTPBasicAuth
 
-BROSTAR_API_KEY = ... # Verberg altijd je API Key!
+BROSTAR_API_KEY = ...  # Verberg altijd je API Key!
 
 auth = HTTPBasicAuth(
     username="__key__",
@@ -22,7 +22,6 @@ auth = HTTPBasicAuth(
 url = "https://www.brostar.nl/api/"
 
 r = requests.get(url, auth=auth)
-
 ```
 
 !!! note
@@ -122,9 +121,7 @@ auth = HTTPBasicAuth(
 
 url = "https://www.brostar.nl/api/importtasks/  "
 
-payload = {
-    "bro_domain": "GMN"
-}
+payload = {"bro_domain": "GMN"}
 
 r = requests.post(url, auth=auth, payload=payload)
 ```
@@ -147,25 +144,25 @@ auth = HTTPBasicAuth(
 url = "https://www.brostar.nl/api/importtasks/  "
 
 metadata = {
-    "requestReference":"test",
-    "deliveryAccountableParty":"12345678",
-    "qualityRegime":"IMBRO"
+    "requestReference": "test",
+    "deliveryAccountableParty": "12345678",
+    "qualityRegime": "IMBRO",
 }
 
 sourcedocument_data = {
-    "objectIdAccountableParty":"test",
-    "name":"test",
-    "deliveryContext":"kaderrichtlijnWater",
-    "monitoringPurpose":"strategischBeheerKwaliteitRegionaal",
-    "groundwaterAspect":"kwantiteit",
-    "startDateMonitoring":"2024-01-01",
-    "measuringPoints":[
+    "objectIdAccountableParty": "test",
+    "name": "test",
+    "deliveryContext": "kaderrichtlijnWater",
+    "monitoringPurpose": "strategischBeheerKwaliteitRegionaal",
+    "groundwaterAspect": "kwantiteit",
+    "startDateMonitoring": "2024-01-01",
+    "measuringPoints": [
         {
-        "measuringPointCode":"PUT00001",
-        "broId":"GMW000000000001",
-        "tubeNumber":"1"
+            "measuringPointCode": "PUT00001",
+            "broId": "GMW000000000001",
+            "tubeNumber": "1",
         }
-    ]
+    ],
 }
 
 payload = {
@@ -174,7 +171,7 @@ payload = {
     "registration_type": "GMN_StartRegistration",
     "request_type": "registration",
     "metadata": metadata,
-    "sourcedocument_data": sourcedocument_data
+    "sourcedocument_data": sourcedocument_data,
 }
 
 
@@ -220,6 +217,7 @@ Voor **elke** combinatie van registration type en request type wordt achter de s
 ```python
 from pydantic import BaseModel
 
+
 class UploadTaskMetadata(BaseModel):
     requestReference: str
     deliveryAccountableParty: str | None = None
@@ -246,6 +244,7 @@ Net zoals de metadata, wordt de sourcedocument data door de API gevalideerd met 
 ```python
 from pydantic import BaseModel
 
+
 class GMNStartregistration(BaseModel):
     objectIdAccountableParty: str
     name: str
@@ -255,11 +254,11 @@ class GMNStartregistration(BaseModel):
     startDateMonitoring: str
     measuringPoints: list[MeasuringPoint]
 
+
 class MeasuringPoint(BaseModel):
     measuringPointCode: str
     broId: str
     tubeNumber: str | int
-
 ```
 
 ##### GMN MeasuringPoint
@@ -267,12 +266,12 @@ class MeasuringPoint(BaseModel):
 ```python
 from pydantic import BaseModel
 
+
 class GMNMeasuringPoint(BaseModel):
     eventDate: str
     measuringPointCode: str
     broId: str
     tubeNumber: str | int
-
 ```
 
 ##### GMN MeasuringPointEndDate
@@ -280,18 +279,19 @@ class GMNMeasuringPoint(BaseModel):
 ```python
 from pydantic import BaseModel
 
+
 class GMNMeasuringPointEndDate(BaseModel):
     eventDate: str
     measuringPointCode: str
     broId: str
     tubeNumber: str | int
-
 ```
 
 ##### GMN TubeReference
 
 ```python
 from pydantic import BaseModel
+
 
 class GMNTubeReference(BaseModel):
     eventDate: str
@@ -306,13 +306,13 @@ from pydantic import BaseModel
 
 class GMNClosure(BaseModel):
     endDateMonitoring: str
-
 ```
 
 ##### GWM Construction
 
 ```python
 from pydantic import BaseModel
+
 
 class GMWConstruction(BaseModel):
     objectIdAccountableParty: str
@@ -335,6 +335,7 @@ class GMWConstruction(BaseModel):
     groundLevelPositioningMethod: str
     monitoringTubes: list[MonitoringTube]
 
+
 class MonitoringTube(BaseModel):
     tubeNumber: str | int
     tubeType: str
@@ -356,22 +357,24 @@ class MonitoringTube(BaseModel):
     sedimentSumpLength: str | float | None = None
     geoOhmCables: list[GeoOhmCable] | None = None
 
+
 class GeoOhmCable(BaseModel):
     cableNumber: str | int
     electrodes: list[Electrode]
+
 
 class Electrode(BaseModel):
     electrodeNumber: str | int
     electrodePackingMaterial: str
     electrodeStatus: str
     electrodePosition: str | float
-
 ```
 
 ##### GMW Events
 
 ```python
 from pydantic import BaseModel
+
 
 class GMWEvent(BaseModel):
     eventDate: str
@@ -477,14 +480,13 @@ class GMWTubeStatus(GMWEvent):
 
 class GMWWellHeadProtector(GMWEvent):
     wellHeadProtector: str
-
-
 ```
 
 ##### GAR StartRegistration
 
 ```python
 from pydantic import BaseModel
+
 
 class GAR(BaseModel):
     objectIdAccountableParty: str
@@ -500,11 +502,13 @@ class LaboratoryAnalysis(BaseModel):
     responsibleLaboratoryKvk: str | None = None
     analysisProcesses: list[AnalysisProcess] = []
 
+
 class AnalysisProcess(BaseModel):
     date: str | date
     analyticalTechnique: str
     valuationMethod: str
     analyses: list[Analysis]
+
 
 class Analysis(BaseModel):
     parameter: str | int
@@ -513,6 +517,7 @@ class Analysis(BaseModel):
     limitSymbol: str | None = None
     reportingLimit: str | float | None = None
     qualityControlStatus: str
+
 
 class FieldResearch(BaseModel):
     samplingDateTime: str | datetime
@@ -533,6 +538,7 @@ class FieldResearch(BaseModel):
     temperatureDifficultToMeasure: str
     fieldMeasurements: list[FieldMeasurement] | None = None
 
+
 class FieldMeasurement(BaseModel):
     parameter: str | int
     unit: str
@@ -545,6 +551,7 @@ class FieldMeasurement(BaseModel):
 ```python
 from pydantic import BaseModel
 
+
 class GLDStartregistration(BaseModel):
     objectIdAccountableParty: str | None = None
     groundwaterMonitoringNets: list[str] | None = None
@@ -556,6 +563,7 @@ class GLDStartregistration(BaseModel):
 
 ```python
 from pydantic import BaseModel
+
 
 class GLDAddition(BaseModel):
     date: str
@@ -574,6 +582,7 @@ class GLDAddition(BaseModel):
     resultTime: str
     timeValuePairs: list[TimeValuePair]
 
+
 class TimeValuePair(BaseModel):
     time: str | datetime
     value: float | str
@@ -587,6 +596,7 @@ class TimeValuePair(BaseModel):
 ```python
 from pydantic import BaseModel
 
+
 class FRDStartRegistration(BaseModel):
     objectIdAccountableParty: str | None = None
     groundwaterMonitoringNets: list[str] | None = None
@@ -599,8 +609,10 @@ class FRDStartRegistration(BaseModel):
 ```python
 from pydantic import BaseModel
 
+
 class FRDGemMeasurementConfiguration(BaseModel):
     measurementConfigurations: list[MeasurementConfiguration]
+
 
 class MeasurementConfiguration(BaseModel):
     measurementConfigurationID: str
@@ -612,13 +624,13 @@ class MeasurementConfiguration(BaseModel):
     currentE1ElectrodeNumber: str | int
     currentE2CableNumber: str | int
     currentE2ElectrodeNumber: str | int
-
 ```
 
 ##### FRD EmmInstrumentConfiguration
 
 ```python
 from pydantic import BaseModel
+
 
 class FRDEmmInstrumentConfiguration(BaseModel):
     instrumentConfigurationID: str
@@ -629,13 +641,13 @@ class FRDEmmInstrumentConfiguration(BaseModel):
     coilFrequencyKnown: str
     coilFrequency: str | int | None = None
     instrumentLength: str | int
-
 ```
 
 ##### FRD EmmMeasurement
 
 ```python
 from pydantic import BaseModel
+
 
 class FRDEmmMeasurement(BaseModel):
     measurementDate: date | str
@@ -649,8 +661,6 @@ class FRDEmmMeasurement(BaseModel):
     calculationEvaluationProcedure: str
     calculationCount: str | int
     calculationValues: str
-
-
 ```
 
 ##### FRD GemMeasurement
@@ -658,13 +668,17 @@ class FRDEmmMeasurement(BaseModel):
 ```python
 from pydantic import BaseModel
 
+
 class FRDGemMeasurement(BaseModel):
     measurementDate: str | date
     measurementOperatorKvk: str
     determinationProcedure: str
     evaluationProcedure: str
     measurements: list[GemMeasurement]
-    relatedCalculatedApparentFormationResistance: RelatedCalculatedApparentFormationResistance | None = None
+    relatedCalculatedApparentFormationResistance: (
+        RelatedCalculatedApparentFormationResistance | None
+    ) = None
+
 
 class RelatedCalculatedApparentFormationResistance(BaseModel):
     calculationOperatorKvk: str
@@ -672,11 +686,11 @@ class RelatedCalculatedApparentFormationResistance(BaseModel):
     elementCount: str | int
     values: str
 
+
 class GemMeasurement(BaseModel):
     value: str | int
     unit: str
     configuration: str
-
 ```
 
 #### Check status
@@ -737,12 +751,10 @@ auth = HTTPBasicAuth(
 
 url = "https://brostar.nl/api/bulkuploads/"
 
-payload = {
-    "bro_domain": "GMN"
-}
+payload = {"bro_domain": "GMN"}
 
-lab_path = 'lab.xlsx'
-veldwerk_path ='veldwerk.xlsx'
+lab_path = "lab.xlsx"
+veldwerk_path = "veldwerk.xlsx"
 
 metadata_json = json.dumps(
     {
@@ -752,13 +764,21 @@ metadata_json = json.dumps(
         "samplingStandard": "NTA8017v2016",
         "qualityControlMethod": "handboekProvinciesRIVMv2017",
         "responsibleLaboratoryKvk": "12345678",
-        "groundwaterMonitoringNets": ["GMN000000000001"]
+        "groundwaterMonitoringNets": ["GMN000000000001"],
     }
 )
 with open(veldwerk_path, "rb") as fp_fieldwork, open(lab_path, "rb") as fp_lab:
     files = {
-        'fieldwork_file': ('veldwerk.xlsx', fp_fieldwork, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
-        'lab_file': ('lab.xlsx', fp_lab, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        "fieldwork_file": (
+            "veldwerk.xlsx",
+            fp_fieldwork,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
+        "lab_file": (
+            "lab.xlsx",
+            fp_lab,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
     }
     data = {
         "bulk_upload_type": "GAR",
@@ -802,9 +822,9 @@ payload = {
         {
             "time": "2021-01-05T12:00:00+01:00",
             "value": 0.99,
-            "statusQualityControl": "goedgekeurd"
+            "statusQualityControl": "goedgekeurd",
         }
-    ]
+    ],
 }
 
 r = requests.post(url, auth=auth, json=payload)
@@ -828,8 +848,8 @@ payload = {
     "project_number": "1255",
     "procedure": {
         "evaluationProcedure": "oordeelDeskundige",
-        "measurementInstrumentType": "druksensor"
-    }
+        "measurementInstrumentType": "druksensor",
+    },
 }
 ```
 

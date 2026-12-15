@@ -3,16 +3,18 @@
 ## 1.87 (unreleased)
 
 
--   Enhancement [Credentials]: Provide BRO-error message when trying to send a BRO-Upload with no tokens set
--   Enhancement [Credentials]: Provide BRO-error message when sending false tokens to the BRO
--   Enhancement [UploadTask]: Automatically append ` (n)` to the requestReference if the upload was already registered by the BRO.
--   Enhancement [ImportTask]: Add current-id to process from stalled point.
 -   Feature [CeleryBeat]: Now uses Celery Beat to reschedule stalled ImportTasks, also available for other scheduleable tasks.
 -   Feature [GMW]: Comparison endpoint `uploadtasks/gmw/<bro_id>/comparison/` that compares the current state of a well with the BRO and creates registrations or corrections for the differences.
+-   Enhancement [Credentials]: Provide BRO-error message when trying to send a BRO-Upload with no tokens set
+-   Enhancement [Credentials]: Provide BRO-error message when sending false tokens to the BRO
 -   Enhancement [GMW]: Comparison derives the cause of a new height: `tube_changed` gives Lengthening/Shortening (true) or PositionsMeasuring (false), a ground level change above 50 cm gives Shift. A missing positioning method is taken from the BRO.
+-   Enhancement [UploadTask]: Automatically append ` (n)` to the requestReference if the upload was already registered by the BRO.
+-   Enhancement [ImportTask]: Add current-id to process from stalled point.
 -   Bugfix [ImportTask]: Add data_owner to FRD models, fix missing functions for GUF
 -   Bugfix [UploadTask]: fix delivery check if no connection could be made.
 -   Chore [Dependencies]: Bump nens-auth-client to address a deprecation warning.
+-   Chore [Dependencies]: Bump pre-commit version
+-   Chore [Files]: Cleanup unused files
 -   Chore [upload_datamodels]: Fix two Pydantic deprecation warnings.
 -   Chore [Docker]: Extend .dockerignore file.
 
