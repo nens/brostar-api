@@ -173,23 +173,15 @@ def get_plain_tube_part_length(
 ) -> float | None:
     """Fetch the plain tube part length for a given bro_id and tube_number."""
     import requests
-    from requests.adapters import HTTPAdapter
-    from urllib3.util.retry import Retry
+
+    from api.http_session import create_retry_session
 
     base_url = (
         "https://api.pdok.nl/bzk/bro-gminsamenhang-karakteristieken/ogc/v1/collections"
     )
-    retry = Retry(
-        total=3,
-        backoff_factor=0.5,  # waits 0.5s, 1s, 2s between attempts
-        status_forcelist=(429, 500, 502, 503, 504),
-        allowed_methods=("GET",),
-    )
 
     try:
-        with requests.Session() as s:
-            s.mount("https://", HTTPAdapter(max_retries=retry))
-
+        with create_retry_session(total=3, backoff_factor=0.5) as s:
             r = s.get(
                 f"{base_url}/gm_gmw/items",
                 params={"f": "json", "bro_id": bro_id},

@@ -6,6 +6,7 @@ from django.conf import settings
 
 from api import models as api_models
 from api.bro_import import config
+from api.http_session import create_retry_session
 from frd.models import FRD
 from gar.models import GAR
 from gld.models import GLD
@@ -132,10 +133,7 @@ class BulkImporter:
 
     def _create_bro_ids_import_url(self) -> str:
         """Creates the import url for a given bro object type and kvk combination."""
-        bro_domain = self.bro_domain.lower()
-        bro_category = self.bro_category.lower()
-        url = f"{settings.BRO_UITGIFTE_SERVICE_URL}/{bro_category}/{bro_domain}/v1/bro-ids?bronhouder={self.kvk_number}&registered=ja"
-        return url
+        return build_bro_ids_url(self.bro_domain, self.kvk_number)
 
     def _fetch_bro_ids(self, url: str) -> list:
         """Fetch BRO IDs from the provided URL.
@@ -143,23 +141,24 @@ class BulkImporter:
         Returns:
             list: The fetched BRO IDs.
         """
-        try:
-            retry = 0
-            while True:
-                r = requests.get(url, timeout=15)
-                if r.status_code > 499 and retry < 3:
-                    logger.warning(
-                        f"Received status code {r.status_code} from BRO service. Retrying in 5 seconds..."
-                    )
-                    time.sleep(3)
-                    retry += 1
-                else:
-                    r.raise_for_status()
-                    break
+        return fetch_bro_ids(url)
 
-            bro_ids = r.json()["broIds"]
 
-            return bro_ids
+def build_bro_ids_url(bro_domain: str, kvk_number: str) -> str:
+    bro_category = "gm" if bro_domain not in ["GUF", "GPD"] else "gu"
+    return f"{settings.BRO_UITGIFTE_SERVICE_URL}/{bro_category}/{bro_domain.lower()}/v1/bro-ids?bronhouder={kvk_number}&registered=ja"
 
-        except requests.RequestException as e:
-            raise FetchBROIDsError(f"Error fetching BRO IDs from {url}: {e}") from e
+
+def fetch_bro_ids(url: str) -> list:
+    try:
+        with create_retry_session() as session:
+            r = session.get(url, timeout=15)
+            r.raise_for_status()
+            return r.json()["broIds"]
+    except requests.RequestException as e:
+        raise FetchBROIDsError(f"Error fetching BRO IDs from {url}: {e}") from e
+
+
+def fetch_sorted_bro_ids(bro_domain: str, kvk_number: str) -> list[str]:
+    """Fetch the BRO IDs of a domain and KVK number, smallest first."""
+    return sorted(set(fetch_bro_ids(build_bro_ids_url(bro_domain, kvk_number))))

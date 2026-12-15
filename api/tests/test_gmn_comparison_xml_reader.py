@@ -71,7 +71,7 @@ def response(status_code: int, text: str) -> mock.Mock:
 
 def test_fetch_asks_for_full_history(monkeypatch):
     get = mock.Mock(return_value=response(200, "<xml/>"))
-    monkeypatch.setattr(client.requests, "get", get)
+    monkeypatch.setattr(requests.Session, "get", get)
 
     assert client.fetch_gmn_xml("GMN000000000703") == "<xml/>"
     assert get.call_args.kwargs["params"] == {"fullHistory": "ja"}
@@ -81,7 +81,7 @@ def test_fetch_asks_for_full_history(monkeypatch):
 def test_fetch_unknown_gmn(monkeypatch):
     rejection = "<rejectionReason>Registratieobject GMN000000000002 bestaat niet.</rejectionReason>"
     monkeypatch.setattr(
-        client.requests, "get", mock.Mock(return_value=response(400, rejection))
+        requests.Session, "get", mock.Mock(return_value=response(400, rejection))
     )
 
     with pytest.raises(ObjectNotFound):
@@ -91,7 +91,7 @@ def test_fetch_unknown_gmn(monkeypatch):
 @pytest.mark.parametrize("status_code", [400, 500, 503])
 def test_fetch_bro_error(monkeypatch, status_code):
     monkeypatch.setattr(
-        client.requests, "get", mock.Mock(return_value=response(status_code, "fout"))
+        requests.Session, "get", mock.Mock(return_value=response(status_code, "fout"))
     )
 
     with pytest.raises(BROUnavailable):
@@ -100,7 +100,7 @@ def test_fetch_bro_error(monkeypatch, status_code):
 
 def test_fetch_bro_unreachable(monkeypatch):
     monkeypatch.setattr(
-        client.requests,
+        requests.Session,
         "get",
         mock.Mock(side_effect=requests.ConnectionError("timeout")),
     )
