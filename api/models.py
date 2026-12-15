@@ -221,6 +221,12 @@ class ImportTask(models.Model):
     log = models.TextField(blank=True)
 
     progress = models.FloatField(blank=True, null=True)
+    current_id = models.CharField(
+        max_length=20,
+        blank=True,
+        null=True,
+        help_text="BRO-ID currently being imported. An interrupted import resumes here.",
+    )
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         if self.progress is not None:

@@ -42,7 +42,7 @@ def test_fetch_bro_ids_succes(mocker, bulk_importer):
     mock_response.status_code = 200
     mock_response.json.return_value = {"broIds": expected_bro_ids}
     mock_response.raise_for_status = mocker.Mock()
-    mocker.patch("requests.get", return_value=mock_response)
+    mocker.patch("requests.Session.get", return_value=mock_response)
 
     bro_ids = bulk_importer._fetch_bro_ids(
         f"{settings.BRO_UITGIFTE_SERVICE_URL}/gm/gmn/v1/bro-ids?bronhouder=12345678&registered=ja"
@@ -53,7 +53,9 @@ def test_fetch_bro_ids_succes(mocker, bulk_importer):
 
 @pytest.mark.django_db
 def test_fetch_bro_ids_fail(mocker, bulk_importer):
-    mocker.patch("requests.get", side_effect=RequestException("An error occurred"))
+    mocker.patch(
+        "requests.Session.get", side_effect=RequestException("An error occurred")
+    )
 
     with pytest.raises(bulk_import.FetchBROIDsError):
         bulk_importer._fetch_bro_ids("url.com")
