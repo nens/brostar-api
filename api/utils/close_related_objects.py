@@ -1,4 +1,4 @@
-"""After a well removal, close what hangs on that well (#244)."""
+"""After a well removal, close what hangs on that well"""
 
 from api.models import UploadTask
 from frd.models import FRD
@@ -7,12 +7,7 @@ from gmn.models import Measuringpoint
 
 
 def close_related_objects(removal: UploadTask) -> None:
-    """Create an upload task per registration on the removed well.
-
-    This always happens. A measuring point that should move to a replacement
-    well must be moved (GMN_TubeReference) before the removal: then it no
-    longer counts as current and is left alone.
-    """
+    """Create an upload task per registration on the removed well."""
     on_this_well = {"gmw_bro_id": removal.bro_id, "data_owner": removal.data_owner}
     results = []
     for gld in GLD.objects.filter(**on_this_well):
@@ -41,9 +36,7 @@ def close_related_objects(removal: UploadTask) -> None:
 def current_measuring_points(on_this_well: dict):
     """Measuring points that still refer to the well.
 
-    A point that already moved to another well has a tube end date, one that
-    ended has an end date. After an end date BROSTAR also stores a row for
-    the end date itself, without end dates: that one does not count either.
+    Excludes points that have ended or have been moved to another well.
     """
     return Measuringpoint.objects.filter(
         **on_this_well,
@@ -65,9 +58,7 @@ def create_follow_up(
     Regime and accountable party come from the registration itself (GLD, FRD
     or GMN), and from the removal when the registration has none.
 
-    Skipped when a task of this type for this registration already exists,
-    whatever its status: the signal runs on every save of a completed
-    removal, and a failed follow-up is retried by the user, not by BROSTAR.
+    Skipped when a task of this type for this registration already exists
 
     Returns a label for the log, and whether a task was created.
     """
