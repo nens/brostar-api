@@ -144,7 +144,7 @@ class UserViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self) -> QuerySet:
         user = self.request.user
-        queryset = User.objects.filter(pk=user.pk)
+        queryset = User.objects.filter(pk=user.pk).order_by("pk")
 
         return queryset
 
