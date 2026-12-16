@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 import sentry_sdk
+from celery.schedules import crontab
 from kombu import Exchange, Queue
 
 # Environment variables can get a value from an .env file via docker-compose.
@@ -340,7 +341,11 @@ CELERY_BEAT_SCHEDULE = {
     "recover-bulk-imports-every-hour": {
         "task": "api.tasks.recover_bulk_import_tasks",
         "schedule": 60 * 60,
-    }
+    },
+    "cleanup-uploadtasks-daily": {
+        "task": "api.tasks.cleanup_upload_tasks",
+        "schedule": crontab(hour=2, minute=25),  # Every day at 02:25 AM
+    },
 }
 
 # New queue configuration

@@ -10,7 +10,7 @@ logger = logging.getLogger("general")
 
 
 class Command(BaseCommand):
-    """Temp command that is used during the development of the bulk upload module for GAR."""
+    """Clean up old upload tasks while retaining the configured number per organisation."""
 
     def add_arguments(self, parser):
         """Add kvk as str option to command line."""
@@ -22,6 +22,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--count",
             type=int,
+            default=1000,
             help="Number of tasks to keep for each organisation. If not provided, defaults to 1000.",
         )
         return super().add_arguments(parser)

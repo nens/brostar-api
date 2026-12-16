@@ -7,6 +7,7 @@ from logging import getLogger
 
 from celery import chain, shared_task
 from celery.exceptions import MaxRetriesExceededError
+from django.core.management import call_command
 from django.db.models import Q
 from django.utils import timezone
 from requests.exceptions import HTTPError
@@ -27,6 +28,11 @@ logger = logging.getLogger("general")
 logger = getLogger(__name__)
 
 DUPLICATE_DELIVERY_FILENAME_SUFFIX = "_delivery_filename_suffix"
+
+
+@shared_task(queue="default", ignore_result=True)
+def cleanup_upload_tasks() -> None:
+    call_command("uploadtasks_cleanup")
 
 
 def _xml_upload_failure_message(error_detail: str | None) -> str:
