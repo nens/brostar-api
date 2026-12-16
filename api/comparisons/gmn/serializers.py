@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from django.utils import timezone
 from rest_framework import serializers
 
-from api.corrections.serializers import normalize_keys
+from api.comparisons.serializers import normalize_keys
 
 
 def today_nl() -> date:
