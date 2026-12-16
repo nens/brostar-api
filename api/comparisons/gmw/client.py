@@ -4,8 +4,8 @@ import logging
 
 import requests
 
-from api.corrections.client import base_url, get_with_retry
-from api.corrections.exceptions import BROUnavailable, ObjectNotFound
+from api.comparisons.client import base_url, get_with_retry
+from api.comparisons.exceptions import BROUnavailable, ObjectNotFound
 
 logger = logging.getLogger("general")
 
