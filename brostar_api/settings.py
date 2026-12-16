@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 import sentry_sdk
+from celery.schedules import crontab
 from kombu import Exchange, Queue
 
 # Environment variables can get a value from an .env file via docker-compose.
@@ -336,6 +337,16 @@ CELERY_BROKER_URL = "redis://redis:6379/0"
 CELERY_RESULT_BACKEND = "redis://redis:6379/0"
 # Auto-expire results after 1 day
 CELERY_RESULT_EXPIRES = 60 * 60 * 24
+CELERY_BEAT_SCHEDULE = {
+    "recover-bulk-imports-every-hour": {
+        "task": "api.tasks.recover_bulk_import_tasks",
+        "schedule": 60 * 60,
+    },
+    "cleanup-uploadtasks-daily": {
+        "task": "api.tasks.cleanup_upload_tasks",
+        "schedule": crontab(hour=2, minute=25),  # Every day at 02:25 AM
+    },
+}
 
 # New queue configuration
 CELERY_TASK_QUEUES = (
@@ -352,6 +363,7 @@ CELERY_TASK_DEFAULT_ROUTING_KEY = "default"
 
 # Add memory limits to prevent memory issues
 CELERY_WORKER_MAX_MEMORY_PER_CHILD = 150000  # in KB, adjust as needed
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 
 if SENTRY_DSN:
     # SENTRY_DSN will only be set on staging/production, btw.

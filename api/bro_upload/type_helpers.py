@@ -102,6 +102,10 @@ InstallationFunctionOptions = Literal[
 GUFDeliveryContextOptions = Literal[
     "waterwet",
     "omgevingswet",
+    "wetMilieubeheer",
+    "besluitLozenBuitenInrichtingen",
+    "wetMilieubeheerOfBesluitLozenBuitenInrichtingen",
+    "archiefoverdracht",
 ]
 
 # 6.7 Putfunctie (Well Function) - used for well_functions

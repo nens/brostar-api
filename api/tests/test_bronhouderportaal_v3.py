@@ -163,6 +163,29 @@ def test_rejected_password_grant_is_not_retried_and_fails_fast_afterwards():
     assert mock_post.call_count == 1
 
 
+def test_invalid_password_grant_does_not_log_at_error_level():
+    response = _http_error_response(400)
+    response.text = (
+        '{"error": "invalid_grant", "error_description": "Invalid user credentials"}'
+    )
+    response.json.return_value = {
+        "error": "invalid_grant",
+        "error_description": "Invalid user credentials",
+    }
+
+    with (
+        mock.patch(
+            "api.bro_upload.bronhouderportaal_v3.requests.post",
+            return_value=response,
+        ),
+        mock.patch.object(bronhouderportaal_v3.logger, "error") as mock_error,
+        pytest.raises(requests.HTTPError),
+    ):
+        bronhouderportaal_v3.get_access_token("token-user", "token-password")
+
+    mock_error.assert_not_called()
+
+
 def test_refresh_keeps_previous_refresh_token_when_omitted():
     with mock.patch(
         "api.bro_upload.bronhouderportaal_v3.requests.post",

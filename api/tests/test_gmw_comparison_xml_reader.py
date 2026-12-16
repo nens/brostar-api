@@ -5,9 +5,9 @@ from unittest import mock
 import pytest
 import requests
 
+from api.comparisons.exceptions import BROUnavailable, ObjectNotFound
 from api.comparisons.gmw import client
 from api.comparisons.gmw.xml_reader import parse_gmw_response
-from api.corrections.exceptions import BROUnavailable, ObjectNotFound
 
 XML_DIR = Path(__file__).parent / "xml_strings"
 
@@ -113,7 +113,7 @@ def _response(status_code: int, text: str = "") -> mock.Mock:
 
 def test_fetch_current_state_has_no_full_history():
     with mock.patch.object(
-        client.requests, "get", return_value=_response(200, "<xml/>")
+        requests.Session, "get", return_value=_response(200, "<xml/>")
     ) as get:
         assert client.fetch_gmw_xml("GMW000000099999", full_history=False) == "<xml/>"
     assert get.call_args.kwargs["params"] is None
@@ -121,7 +121,7 @@ def test_fetch_current_state_has_no_full_history():
 
 def test_fetch_history_asks_full_history():
     with mock.patch.object(
-        client.requests, "get", return_value=_response(200, "<xml/>")
+        requests.Session, "get", return_value=_response(200, "<xml/>")
     ) as get:
         client.fetch_gmw_xml("GMW000000099999", full_history=True)
     assert get.call_args.kwargs["params"] == {"fullHistory": "ja"}
@@ -129,21 +129,21 @@ def test_fetch_history_asks_full_history():
 
 def test_unknown_well_is_not_found():
     with mock.patch.object(
-        client.requests, "get", return_value=_response(400, "Object bestaat niet")
+        requests.Session, "get", return_value=_response(400, "Object bestaat niet")
     ):
         with pytest.raises(ObjectNotFound):
             client.fetch_gmw_xml("GMW000000000002", full_history=False)
 
 
 def test_bro_error_is_unavailable():
-    with mock.patch.object(client.requests, "get", return_value=_response(500)):
+    with mock.patch.object(requests.Session, "get", return_value=_response(500)):
         with pytest.raises(BROUnavailable):
             client.fetch_gmw_xml("GMW000000099999", full_history=False)
 
 
 def test_bro_down_is_unavailable():
     with mock.patch.object(
-        client.requests, "get", side_effect=requests.ConnectionError("down")
+        requests.Session, "get", side_effect=requests.ConnectionError("down")
     ):
         with pytest.raises(BROUnavailable):
             client.fetch_gmw_xml("GMW000000099999", full_history=False)

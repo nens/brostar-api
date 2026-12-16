@@ -1,11 +1,10 @@
 import datetime
-import time
 import xml.etree.ElementTree as ET  # nosec B405
 
-import requests
 from defusedxml.ElementTree import fromstring
 
 from api.bro_import.namespaces import ns_reg_gld_tot, ns_reg_gmn_tot, ns_reg_gmw
+from api.http_session import create_retry_session
 
 
 def parse_flexible_date(date_value: str | None) -> str | None:
@@ -42,21 +41,12 @@ def _request_bro_xml(
     if type.lower() not in options:
         raise Exception(f"Unknown type: {type}. Use a correct option: {options}.")
 
-    retry = 0
-    while retry < 3:
-        # Try to get a response with statuscode 200 (deal with temporary time-out of servicedesk)
-        res = requests.get(
+    with create_retry_session(total=3, backoff_factor=5) as session:
+        res = session.get(
             f"{bro_url}gm/{type}/v1/objects/{bro_id}?{query_params}", timeout=20
         )
-        if res.status_code < 300:
-            return fromstring(res.content)
-
-        res.raise_for_status()
-
-        retry += 1
-        time.sleep(10)
-
-    raise Exception(f"Failed to retrieve XML for {bro_id} after 3 attempts.")
+    res.raise_for_status()
+    return fromstring(res.content)
 
 
 class GMWXML:

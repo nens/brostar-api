@@ -1,73 +1,82 @@
 # BROSTAR API
 
-Aanleveren aan de Basis Registratie Ondergrond is niet altijd even makkelijk. Om het lever proces te vereenvoudigen, en zodat het wiel niet iedere keer opnieuw hoeft uitgevonden te worden. Op https://www.brostar.nl vind je de SaaS, met product informatie. Deze front-end geeft doormiddel van formulieren de mogelijkheid om zonder programmeer ervaring toch wijzigingen te doen in de BRO.
+BROSTAR makes it easier to manage and deliver data to the Dutch *Basisregistratie Ondergrond* (BRO). The backend in this repository provides an API for importing, storing, and delivering BRO data. It is open source and can be self-hosted.
 
+The BROSTAR web application is built and hosted by Nelen & Schuurmans. It provides forms for managing BRO data without requiring programming experience. See [brostar.nl](https://www.brostar.nl) for product information or contact [info@nelen-schuurmans.nl](mailto:info@nelen-schuurmans.nl).
 
-## Introduction
+## What the API does
 
-BROSTAR is a data management product for the Dutch *Basis Registratie Ondergrond* (BRO). The code for the backend is stored in this repository. It consists of an API for importing, storing, and delivering data. The backend is open source, and can be self-hosted. The frontend is developed and hosted by Nelen & Schuurmans. This is a web application created on top of the API, making the data management of BRO data very accessible. Interested? Contact [info@nelen-schuurmans.nl](mailto:info@nelen-schuurmans.nl).
+- **Import tasks** import BRO objects for a domain, organisation (KvK), and project.
+- **Upload tasks** accept JSON, create and validate the corresponding XML, deliver it to the BRO, and expose the task status.
+- Other endpoints expose the assets imported from the BRO.
 
+## Bronhouderportaal API v3
 
-## Project description
+BROSTAR integrates with Bronhouderportaal API v3. Deliveries and imports use the v3 OAuth 2.0 flow and bearer access tokens; v2 tokens are not a substitute for the v3 credentials. The access token is obtained and refreshed by BROSTAR as needed. Configure the organisation with its v3 credentials before starting imports or uploads.
 
-The backend consists of an API with:
+The public and demo environments are selected with `USE_BRO_PRODUCTION`: production uses `https://www.bronhouderportaal-bro.nl`, while the default non-production configuration uses `https://demo.bronhouderportaal-bro.nl`.
 
-- An import task endpoint. This can import all current data from a BRO domain based on a KvK and project number.
+## Asynchronous task processing
 
-- An upload task endpoint. This can send data to the BRO, with a JSON input of all relevant data. The API handles the transformation to XML format and the message traffic to and from the BRO.
+API requests create task records and dispatch work to Celery through Redis. The API response does not wait for the full import or delivery; check the task record for its status, progress, and log.
 
-- Endpoints for all assets imported from the BRO.
+- The **default worker** handles import orchestration and most individual object imports.
+- The **GLD import queue** handles individual GLD imports separately and at a lower rate, to limit requests to the BRO.
+- The **upload worker** processes uploads: it generates XML, validates it, delivers it, and checks delivery status. It also handles upload-related work such as bulk uploads.
+- **Celery Beat** periodically schedules recovery of stalled tasks so they can be picked up and processed again by workers.
 
-## Backend development instructions
+The Docker Compose development setup starts separate workers for the default/GLD import queues and the upload queue. The production deployment also runs the Beat scheduler.
 
-To install for development:
+## Backend development
 
-    $ docker compose build
-    $ docker compose pull
-    $ pip install pre-commit  # Just needed once for your laptop.
-    $ pre-commit install # Just needed once to make sure that pre-commit runs on each commit for this project
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first. `uv` uses `pyproject.toml` and the checked-in `uv.lock` to install a reproducible environment.
 
-The development setup includes a postgres database and redis.
+### Run the application with Docker Compose
 
-Some instructions:
+Docker Compose starts PostgreSQL, Redis, the API, and the Celery workers:
 
-    $ docker compose up  # Starts the site on localhost:8000
-    $ docker compose run --rm web pytest
-    $ docker compose run --rm web python manage.py migrate
-    $ pre-commit run --all  # runs the formatter, checks, etc.
+```shell
+docker compose build
+docker compose up
+```
 
-Do the regular django "migrate", "createsuperuser" stuff.
+The API is available at `http://localhost:8000`. Run Django management commands or tests in the web container:
 
-7) Create an organization, fill in the KvK, and optionally fill in authentication details.
+```shell
+docker compose run --rm web uv run python manage.py migrate
+docker compose run --rm web uv run python manage.py createsuperuser
+docker compose run --rm web uv run pytest
+```
 
-8) Create a user profile for the superuser.
+### Work with the Python environment locally
 
-If a requirement has changed (either dependency in `pyproject.toml` or an extra development package in `requirements.in`:
+Sync the project dependencies and development dependency group:
 
-    $ docker compose run --rm web pip-compile --extra=test \
-      --output-file=requirements.txt dev-requirements.in pyproject.toml
-    $ docker compose run ...same command... --upgrade  # to grab new versions
+```shell
+uv sync
+uv run python manage.py migrate
+uv run pytest
+uv run pre-commit install
+uv run pre-commit run --all-files
+```
 
+The local application needs PostgreSQL and Redis. Configure the required environment variables for your setup before running Django commands. In development, create an organisation, set its KvK number and BRO v3 credentials, and link a user profile to that organisation.
 
-## Internal N&S server installation notes
+When dependencies change, update `pyproject.toml` and regenerate the lock file with `uv lock`. Run `uv sync` to install the updated, locked dependencies.
 
-This is a public project, so the actual server deployment scripts with the passwords and so are safely hidden away in https://github.com/nens/brostar-site :-) We're installed with docker compose on https://staging.brostar.nl and https://www.brostar.nl . See the readme of `brostar-site` for the internal deployment documentation.
+## Internal deployment and releases
 
-Make releases with "zest.releaser" (`pip install zest.releaser` to install it). "fullrelease" updates the release date, does a `git tag` and updates the version number.
+This is a public project. Deployment configuration and secrets are kept in the private [brostar-site repository](https://github.com/nens/brostar-site). BROSTAR is deployed with Docker Compose to [staging.brostar.nl](https://staging.brostar.nl) and [brostar.nl](https://www.brostar.nl); see that repository for internal deployment instructions.
 
-    $ fullrelease
-
+Releases are made with `zest.releaser`. Run `fullrelease` from an environment where it is installed to update the release date and version and create a Git tag.
 
 ## Build the documentation
 
-We use mkdocs for documenting BROSTAR. To build the docs locally:
+BROSTAR documentation uses MkDocs. To serve it locally:
 
-    $ cd docs
-    $ python3 -m venv .venv
-    $ .venv/bin/pip install -r requirements.txt
-    $ mkdocs serve
+```shell
+cd docs
+uv run --with-requirements requirements.txt mkdocs serve
+```
 
-The docs are then available on http://127.0.0.1:8000/`.
-
-Github automatically builds the docs from `main` branch and uploads them to
-https://docs.brostar.nl/
+The documentation is available at `http://127.0.0.1:8000/`. GitHub automatically builds the documentation from the `main` branch and publishes it at [docs.brostar.nl](https://docs.brostar.nl/).

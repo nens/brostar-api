@@ -57,6 +57,7 @@ class ImportTaskSerializer(UrlFieldMixin, serializers.ModelSerializer):
     class Meta:
         model = api_models.ImportTask
         fields = "__all__"
+        read_only_fields = ["current_id"]
 
 
 class ObjectImportTaskSerializer(UrlFieldMixin, serializers.ModelSerializer):

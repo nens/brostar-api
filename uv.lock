@@ -135,7 +135,7 @@ wheels = [
 
 [[package]]
 name = "brostar-api"
-version = "1.85.dev0"
+version = "1.87.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "celery", extra = ["redis"] },
@@ -1268,16 +1268,17 @@ wheels = [
 
 [[package]]
 name = "nens-auth-client"
-version = "1.6.4"
+version = "1.8.0"
 source = { registry = "https://packages.lizard.net/" }
 dependencies = [
     { name = "authlib" },
     { name = "boto3" },
     { name = "django" },
     { name = "django-appconf" },
+    { name = "joserfc" },
     { name = "requests" },
 ]
-sdist = { url = "https://packages.lizard.net/nens-auth-client/nens_auth_client-1.6.4.tar.gz" }
+sdist = { url = "https://packages.lizard.net/nens-auth-client/nens_auth_client-1.8.0.tar.gz" }
 
 [[package]]
 name = "nodeenv"

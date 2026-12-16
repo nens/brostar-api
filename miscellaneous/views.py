@@ -300,8 +300,3 @@ def berichten_frd(request):
 def berichten_frd_bestaand(request):
     """View for the berichten-hulp page"""
     return render(request, "miscellaneous/berichten_frd2.html")
-
-
-def pricing(request):
-    """View for the pricing page"""
-    return render(request, "miscellaneous/pricing.html")

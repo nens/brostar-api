@@ -91,7 +91,18 @@ def _request_token(
 ) -> _CachedToken:
     response = _post_token_request(data)
     if not response.ok:
-        logger.error(
+        try:
+            error_response = response.json()
+        except ValueError:
+            error_response = None
+
+        is_invalid_grant = (
+            response.status_code == 400
+            and isinstance(error_response, dict)
+            and error_response.get("error") == "invalid_grant"
+        )
+        log_failure = logger.info if is_invalid_grant else logger.error
+        log_failure(
             "Token request (%s) failed: %s %s",
             data.get("grant_type"),
             response.status_code,

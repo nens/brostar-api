@@ -5,6 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import User
+from django.db import transaction
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 
@@ -172,23 +173,15 @@ def get_plain_tube_part_length(
 ) -> float | None:
     """Fetch the plain tube part length for a given bro_id and tube_number."""
     import requests
-    from requests.adapters import HTTPAdapter
-    from urllib3.util.retry import Retry
+
+    from api.http_session import create_retry_session
 
     base_url = (
         "https://api.pdok.nl/bzk/bro-gminsamenhang-karakteristieken/ogc/v1/collections"
     )
-    retry = Retry(
-        total=3,
-        backoff_factor=0.5,  # waits 0.5s, 1s, 2s between attempts
-        status_forcelist=(429, 500, 502, 503, 504),
-        allowed_methods=("GET",),
-    )
 
     try:
-        with requests.Session() as s:
-            s.mount("https://", HTTPAdapter(max_retries=retry))
-
+        with create_retry_session(total=3, backoff_factor=0.5) as s:
             r = s.get(
                 f"{base_url}/gm_gmw/items",
                 params={"f": "json", "bro_id": bro_id},
@@ -359,7 +352,9 @@ def post_save_upload_task(sender, instance: UploadTask, created, **kwargs):
 @receiver(post_save, sender=ImportTask)
 def post_save_import_task(sender, instance: ImportTask, created, **kwargs):
     """Handle registration where it should be an insert."""
-    if instance.status == "PENDING":
-        # Use the chord-based fan-out task for non-blocking parallel imports.
-        # The original import_bro_data_task is kept for backward compatibility.
-        tasks.fetch_bro_ids_and_dispatch_task.delay(instance.uuid)
+    if created and instance.status == "PENDING":
+        # The coordinator persists and dispatches one task per BRO object.
+        import_task_uuid = str(instance.uuid)
+        transaction.on_commit(
+            lambda: tasks.fetch_bro_ids_and_dispatch_task.delay(import_task_uuid)
+        )

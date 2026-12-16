@@ -10,6 +10,8 @@ from typing import Any
 import requests
 from django.conf import settings
 
+from api.http_session import create_retry_session
+
 from .exceptions import BROUnavailable, ObjectNotFound
 
 logger = logging.getLogger("general")
@@ -24,11 +26,16 @@ def base_url() -> str:
     return url.rstrip("/")
 
 
+def get_with_retry(url: str, params: dict[str, Any] | None = None) -> requests.Response:
+    with create_retry_session() as session:
+        return session.get(url, params=params, timeout=DEFAULT_TIMEOUT)
+
+
 def _get(path: str, params: dict[str, Any] | None = None) -> requests.Response:
     url = f"{base_url()}/{path.lstrip('/')}"
 
     try:
-        response = requests.get(url, params=params, timeout=DEFAULT_TIMEOUT)
+        response = get_with_retry(url, params)
     except requests.RequestException as exc:
         logger.warning("BRO request failed for %s: %s", url, exc)
         raise BROUnavailable(
