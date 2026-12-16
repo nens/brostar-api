@@ -5,6 +5,9 @@ from django.core.management import call_command
 from django.utils import timezone
 
 from api.models import UploadTask
+from api.tests.fixtures import organisation
+
+organisation
 
 
 @pytest.mark.django_db
