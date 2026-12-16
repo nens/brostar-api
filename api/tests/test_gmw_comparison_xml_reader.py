@@ -5,9 +5,9 @@ from unittest import mock
 import pytest
 import requests
 
+from api.comparisons.exceptions import BROUnavailable, ObjectNotFound
 from api.comparisons.gmw import client
 from api.comparisons.gmw.xml_reader import parse_gmw_response
-from api.corrections.exceptions import BROUnavailable, ObjectNotFound
 
 XML_DIR = Path(__file__).parent / "xml_strings"
 
