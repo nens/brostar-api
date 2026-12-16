@@ -8,7 +8,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from api.bro_upload.object_upload import XMLGenerator
-from api.corrections.exceptions import BROUnavailable, ObjectNotFound
+from api.comparisons.exceptions import BROUnavailable, ObjectNotFound
 from api.models import UploadTask
 from api.tests import fixtures
 

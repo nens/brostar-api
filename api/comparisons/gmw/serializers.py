@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from api.bro_upload.type_helpers import CorrectionReasonOptions
 from api.comparisons.gmn.serializers import today_nl
-from api.corrections.serializers import normalize_keys
+from api.comparisons.serializers import normalize_keys
 
 CHANGE_FIELDS = [
     "owner",
