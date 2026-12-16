@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<moveRequest
+  xmlns="http://www.broservices.nl/xsd/issld/1.0"
+  xmlns:sldcom="http://www.broservices.nl/xsd/sldcommon/1.0"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.broservices.nl/xsd/issld/1.0 https://schema.broservices.nl/xsd/issld/1.0/issld-messages.xsd">
+  <sldcom:requestReference>{{ metadata.requestReference }}</sldcom:requestReference>
+  {% if metadata.deliveryAccountableParty %}
+  <sldcom:deliveryAccountableParty>{{ metadata.deliveryAccountableParty }}</sldcom:deliveryAccountableParty>
+  {% endif %}
+  <sldcom:broId>{{ metadata.broId }}</sldcom:broId>
+  <sldcom:qualityRegime>{{ metadata.qualityRegime }}</sldcom:qualityRegime>
+  <correctionReason codeSpace="urn:bro:sld:CorrectionReason">{{ metadata.correctionReason }}</correctionReason>
+  <sourceDocument>
+    <sldcom:SLD_NewDecision>
+      <sldcom:eventDate>{{ sourcedocs_data.eventDate }}</sldcom:eventDate>
+      <sldcom:featureCollection>{{ sourcedocs_data.featureCollection|safe }}</sldcom:featureCollection>
+    </sldcom:SLD_NewDecision>
+  </sourceDocument>
+  <dateToBeCorrected>
+    {% if sourcedocs_data.dateToBeCorrected|length == 10 %}
+    <sldcom:date>{{ sourcedocs_data.dateToBeCorrected }}</sldcom:date>
+    {% elif sourcedocs_data.dateToBeCorrected|length == 7 %}
+    <sldcom:yearMonth>{{ sourcedocs_data.dateToBeCorrected }}</sldcom:yearMonth>
+    {% elif sourcedocs_data.dateToBeCorrected|length == 4 %}
+    <sldcom:year>{{ sourcedocs_data.dateToBeCorrected }}</sldcom:year>
+    {% endif %}
+  </dateToBeCorrected>
+</moveRequest>

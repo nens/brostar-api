@@ -52,6 +52,7 @@ class UploadTaskMetadata(CamelModel):
     bro_id: str | None = None
     quality_regime: QualityRegimeOptions
     correction_reason: CorrectionReasonOptions | None = None
+    under_privilege: IndicationYesNoOptions = "nee"
 
 
 class MoveRequestData(CamelModel):
@@ -780,6 +781,36 @@ class BHRGT(CamelModel):
 
 class SFR(CamelModel):
     object_id_accountable_party: str
+
+
+class SAD(CamelModel):
+    report_date: str | None = None
+    delivery_context: str
+    object_id_accountable_party: str
+    feature_collection: str
+
+
+class SLDCompleteReport(CamelModel):
+    object_id_accountable_party: str | None = None
+    delivery_context: str
+    feature_collection: str
+
+
+class SLDStartReport(SLDCompleteReport):
+    pass
+
+
+class SLDChangeSoilLocationData(CamelModel):
+    event_date: str
+    feature_collection: str
+
+
+class SLDNewDecision(SLDChangeSoilLocationData):
+    pass
+
+
+class SLDSoilLocationFinalisation(CamelModel):
+    event_date: str
 
 
 # Updated DesignLoop class

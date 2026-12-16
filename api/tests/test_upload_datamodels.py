@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 # Assume your models are imported here, like:
 from api.bro_upload.upload_datamodels import (
+    SAD,
     Analysis,
     AnalysisProcess,
     FieldResearch,
@@ -15,6 +16,8 @@ from api.bro_upload.upload_datamodels import (
     GMWOwner,
     MonitoringTubeLengthening,
     MonitoringTubePositions,
+    SLDCompleteReport,
+    SLDNewDecision,
     TimeValuePair,
     UploadTask,
     UploadTaskMetadata,
@@ -175,6 +178,65 @@ def test_upload_task_valid():
     )
     assert task.bro_domain == "GMW"
     assert task.model_dump()["metadata"]["request_reference"] == "REQ123"
+
+
+def test_sad_source_document_and_upload_task():
+    feature_collection = (
+        "<imsikb0101:FeatureCollectionIMSIKB0101 "
+        'xmlns:imsikb0101="http://www.sikb.nl/imsikb0101"/>'
+    )
+    sourcedocument = SAD(
+        delivery_context="omgevingswet",
+        object_id_accountable_party="sad-1",
+        feature_collection=feature_collection,
+    )
+    task = UploadTask(
+        bro_domain="SAD",
+        project_number="PN123",
+        registration_type="SAD",
+        request_type="registration",
+        sourcedocument_data=sourcedocument.model_dump(by_alias=True),
+        metadata=UploadTaskMetadata(
+            request_reference="REQ123",
+            delivery_accountable_party="1234567",
+            quality_regime="IMBRO",
+        ),
+    )
+
+    assert task.registration_type == "SAD"
+    assert task.sourcedocument_data["featureCollection"] == feature_collection
+    assert task.metadata.under_privilege == "nee"
+
+
+def test_sld_source_document_and_upload_task():
+    feature_collection = (
+        "<imsikb0101:FeatureCollectionIMSIKB0101 "
+        'xmlns:imsikb0101="http://www.sikb.nl/imsikb0101"/>'
+    )
+    sourcedocument = SLDCompleteReport(
+        object_id_accountable_party="sld-1",
+        delivery_context="Omgevingswet",
+        feature_collection=feature_collection,
+    )
+    event = SLDNewDecision(
+        event_date="2025-06-05", feature_collection=feature_collection
+    )
+    task = UploadTask(
+        bro_domain="SLD",
+        project_number="PN123",
+        registration_type="SLD_CompleteReport",
+        request_type="registration",
+        sourcedocument_data=sourcedocument.model_dump(by_alias=True),
+        metadata=UploadTaskMetadata(
+            request_reference="REQ123",
+            delivery_accountable_party="1234567",
+            quality_regime="IMBRO",
+        ),
+    )
+
+    assert task.bro_domain == "SLD"
+    assert task.sourcedocument_data["featureCollection"] == feature_collection
+    assert event.event_date == "2025-06-05"
 
 
 def test_upload_task_invalid_bro_domain():
