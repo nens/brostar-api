@@ -1,4 +1,5 @@
-**/.venv
-**/.venv/**
-.venv/**
-.venv
+.git/
+.github/
+.pytest_cache/
+.ruff_cache/
+.venv/
