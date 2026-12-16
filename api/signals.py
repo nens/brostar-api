@@ -11,7 +11,6 @@ from django.dispatch import receiver
 from . import tasks
 from .models import ImportTask, InviteUser, UploadTask, UserProfile
 from .utils import create_objects, delete_objects, update_objects
-from .utils.close_related_objects import close_related_objects
 
 logger = logging.getLogger(__name__)
 
@@ -260,7 +259,7 @@ def post_save_upload_task(sender, instance: UploadTask, created, **kwargs):
     ):
         # A removed well: end or close what hangs on it (GMN, GLD, FRD).
         if instance.registration_type == "GMW_Removal":
-            close_related_objects(instance)
+            tasks.close_related_objects_task.delay(str(instance.uuid))
 
         # Create DB objects to show to users.
         create_objects(
