@@ -7,9 +7,11 @@
 -   Feature [CeleryBeat]: Schedule cleanup of uploadtasks older then 30 days if more then 1000 uploadtasks exist for an organisation.
 -   Feature [SAD/SLD]: Add templates and datamodels for SAD and SLD.
 -   Feature [BHR/CPT/SFR]: Add all templates and datamodels for BHR, CPT and SFR.
+-   Feature [GMW]: A successful GMW_Removal automatically creates follow-up uploadtasks for what is still open on the well according to the public BRO (`gmw-relations`), also when it is not in BROSTAR: GLD_Closure and FRD_Closure per dossier, and GMN_MeasuringPointEndDate per measuring point. Only for objects of the organisation itself or of the deliveryAccountableParty of the removal. Existing tasks for the same object are skipped; the removal's log lists what was created, skipped, or belongs to another party (#244).
 -   Feature [GMW]: Comparison endpoint `uploadtasks/gmw/<bro_id>/comparison/` that compares the current state of a well with the BRO and creates registrations or corrections for the differences.
 -   Enhancement [Credentials]: Provide BRO-error message when trying to send a BRO-Upload with no tokens set
 -   Enhancement [Credentials]: Provide BRO-error message when sending false tokens to the BRO
+-   Enhancement [UploadTask]: Automatically append ` (n)` to the requestReference if the upload was already registered by the BRO.
 -   Enhancement [GMW]: Comparison derives the cause of a new height: `tube_changed` gives Lengthening/Shortening (true) or PositionsMeasuring (false), a ground level change above 50 cm gives Shift. A missing positioning method is taken from the BRO.
 -   Enhancement [UploadTask]: Automatically append ` (n)` to the requestReference if the upload was already registered by the BRO.
 -   Enhancement [ImportTask]: Add current-id to process from stalled point.

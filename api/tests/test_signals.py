@@ -645,11 +645,16 @@ GMW_EVENT_TYPES = [
 def test_post_save_uploadtask_triggers_create_objects_gmw_event(
     organisation: Organisation,  # noqa: F811
     gmw: GMW,  # noqa: F811
+    monkeypatch,
 ):
     """
     Test that saving an UploadTask with status COMPLETED calls create_objects.
     We don’t mock, so we directly check the side effects on the database.
     """
+    # A GMW_Removal also starts a Celery task: see test_close_related_objects.py.
+    monkeypatch.setattr(
+        "api.tasks.close_related_objects_task.delay", lambda removal_uuid: None
+    )
     # 2. Create a completed UploadTask
     for event in GMW_EVENT_TYPES:
         UploadTask.objects.create(

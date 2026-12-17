@@ -21,6 +21,8 @@ from api.bro_upload.gmn_bulk_upload import GMNBulkUploader
 from api.bro_upload.object_upload import (
     XMLGenerator,
 )
+from api.comparisons.exceptions import BROUnavailable, ObjectNotFound
+from api.utils.close_related_objects import add_to_log, close_related_objects
 
 logger = logging.getLogger("general")
 
@@ -871,3 +873,24 @@ def import_object_task(object_import_task_uuid: str) -> None:
         logger.info(f"import_object_task: {obj_task.bro_id} failed – {e}")
 
     obj_task.save(update_fields=["status", "log"])
+
+
+@shared_task(bind=True, queue="default", max_retries=5)
+def close_related_objects_task(self, removal_uuid: str) -> None:
+    """Close what hangs on a removed well.
+
+    A task of its own, because it asks the public BRO: when that fails, the
+    removal itself stays COMPLETED. Tries again after 1, 2, 4, 8 and 16 minutes.
+    """
+    removal = api_models.UploadTask.objects.get(uuid=removal_uuid)
+    try:
+        close_related_objects(removal)
+    except (BROUnavailable, ObjectNotFound) as error:
+        if self.request.retries < self.max_retries:
+            minutes = 2**self.request.retries  # 1, 2, 4, 8, 16
+            raise self.retry(exc=error, countdown=minutes * 60)
+        add_to_log(
+            removal,
+            "Gekoppelde registraties niet gesloten: de BRO gaf geen antwoord. "
+            "Sluit ze zelf, of sla deze taak opnieuw op om het nog eens te proberen.",
+        )
