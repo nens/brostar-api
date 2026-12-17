@@ -21,7 +21,7 @@ from api.bro_upload.gmn_bulk_upload import GMNBulkUploader
 from api.bro_upload.object_upload import (
     XMLGenerator,
 )
-from api.corrections.exceptions import BROUnavailable, ObjectNotFound
+from api.comparisons.exceptions import BROUnavailable, ObjectNotFound
 from api.utils.close_related_objects import add_to_log, close_related_objects
 
 logger = logging.getLogger("general")

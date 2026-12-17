@@ -2,9 +2,9 @@
 
 from defusedxml.ElementTree import fromstring
 
+from api.comparisons import client
 from api.comparisons.gmn.client import fetch_gmn_xml
 from api.comparisons.gmn.xml_reader import parse_gmn_response
-from api.corrections import client
 from api.models import UploadTask
 
 # We only need the status of a GLD, not years of measurements. So ask for the
