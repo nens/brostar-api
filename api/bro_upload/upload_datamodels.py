@@ -1314,6 +1314,36 @@ class SFRCompleteReportV1(CamelModel):
     research_report_date: str
 
 
+class SAD(CamelModel):
+    report_date: str | None = None
+    delivery_context: str
+    object_id_accountable_party: str
+    feature_collection: str
+
+
+class SLDCompleteReport(CamelModel):
+    object_id_accountable_party: str | None = None
+    delivery_context: str
+    feature_collection: str
+
+
+class SLDStartReport(SLDCompleteReport):
+    pass
+
+
+class SLDChangeSoilLocationData(CamelModel):
+    event_date: str
+    feature_collection: str
+
+
+class SLDNewDecision(SLDChangeSoilLocationData):
+    pass
+
+
+class SLDSoilLocationFinalisation(CamelModel):
+    event_date: str
+
+
 # Updated DesignLoop class
 class DesignLoop(CamelModel):
     """Design loop information for installations"""

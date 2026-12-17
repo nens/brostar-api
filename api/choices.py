@@ -3,6 +3,7 @@ from api.bro_upload.upload_datamodels import (
     BHRP,
     CPT,
     GAR,
+    SAD,
     BHRGTCompleteReportV1,
     FRDClosure,
     FRDEmmInstrumentConfiguration,
@@ -47,6 +48,11 @@ from api.bro_upload.upload_datamodels import (
     GUFStartRegistration,
     GUFWellFunction,
     SFRCompleteReportV1,
+    SLDChangeSoilLocationData,
+    SLDCompleteReport,
+    SLDNewDecision,
+    SLDSoilLocationFinalisation,
+    SLDStartReport,
 )
 
 STATUS_CHOICES = [
@@ -67,6 +73,8 @@ BRO_DOMAIN_CHOICES = [
     ("BHR", "BHR"),
     ("GUF", "GUF"),
     ("GPD", "GPD"),
+    ("SAD", "SAD"),
+    ("SLD", "SLD"),
 ]
 
 BULK_UPLOAD_TYPES = [
@@ -129,6 +137,12 @@ REGISTRATION_TYPE_OPTIONS = [
     ("GPD_StartRegistration", "GPD_StartRegistration"),
     ("GPD_AddReport", "GPD_AddReport"),
     ("GPD_EndRegistration", "GPD_EndRegistration"),
+    ("SAD", "SAD"),
+    ("SLD_CompleteReport", "SLD_CompleteReport"),
+    ("SLD_StartReport", "SLD_StartReport"),
+    ("SLD_ChangeSoilLocationData", "SLD_ChangeSoilLocationData"),
+    ("SLD_NewDecision", "SLD_NewDecision"),
+    ("SLD_SoilLocationFinalisation", "SLD_SoilLocationFinalisation"),
 ]
 
 
@@ -169,6 +183,12 @@ registration_type_datamodel_mapping = {
     "BHR_G": BHRG,  # stub — no template yet
     "BHR_GT_CompleteReport_V1": BHRGTCompleteReportV1,
     "SFR_CompleteReport_V1": SFRCompleteReportV1,
+    "SAD": SAD,
+    "SLD_CompleteReport": SLDCompleteReport,
+    "SLD_StartReport": SLDStartReport,
+    "SLD_ChangeSoilLocationData": SLDChangeSoilLocationData,
+    "SLD_NewDecision": SLDNewDecision,
+    "SLD_SoilLocationFinalisation": SLDSoilLocationFinalisation,
     "GUF_StartRegistration": GUFStartRegistration,
     "GUF_NewLicence": GUFNewLicence,
     "GUF_ExpandRealisedInstallation": GUFExpandRealisedInstallation,
