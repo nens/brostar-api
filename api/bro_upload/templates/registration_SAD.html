@@ -7,6 +7,9 @@
   <sadcom:requestReference>{{ metadata.requestReference }}</sadcom:requestReference>
   <sadcom:deliveryAccountableParty>{{ metadata.deliveryAccountableParty }}</sadcom:deliveryAccountableParty>
   <sadcom:qualityRegime>{{ metadata.qualityRegime }}</sadcom:qualityRegime>
+  {% if metadata.qualityRegime == "IMBRO/A" %}
+  <sadcom:underPrivilege>ja</sadcom:underPrivilege>
+  {% endif %}
   <sourceDocument>
     <SAD_CompleteReport>
       {% if sourcedocs_data.reportDate %}

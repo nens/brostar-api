@@ -56,7 +56,6 @@ class UploadTaskMetadata(CamelModel):
     bro_id: str | None = None
     quality_regime: QualityRegimeOptions
     correction_reason: CorrectionReasonOptions | None = None
-    under_privilege: IndicationYesNoOptions = "nee"
 
 
 class MoveRequestData(CamelModel):

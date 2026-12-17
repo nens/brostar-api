@@ -205,7 +205,6 @@ def test_sad_source_document_and_upload_task():
 
     assert task.registration_type == "SAD"
     assert task.sourcedocument_data["featureCollection"] == feature_collection
-    assert task.metadata.under_privilege == "nee"
 
 
 def test_sld_source_document_and_upload_task():

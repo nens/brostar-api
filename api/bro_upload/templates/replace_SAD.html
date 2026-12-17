@@ -8,7 +8,9 @@
   <sadcom:deliveryAccountableParty>{{ metadata.deliveryAccountableParty }}</sadcom:deliveryAccountableParty>
   <sadcom:broId>{{ metadata.broId }}</sadcom:broId>
   <sadcom:qualityRegime>{{ metadata.qualityRegime }}</sadcom:qualityRegime>
-  <sadcom:underPrivilege>{{ metadata.underPrivilege }}</sadcom:underPrivilege>
+  {% if metadata.qualityRegime == "IMBRO/A" %}
+  <sadcom:underPrivilege>ja</sadcom:underPrivilege>
+  {% endif %}
   <correctionReason codeSpace="urn:bro:sad:CorrectionReason">{{ metadata.correctionReason }}</correctionReason>
   <sourceDocument>
     <SAD_CompleteReport>
