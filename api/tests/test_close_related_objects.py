@@ -104,7 +104,8 @@ class FakeBRO:
 @pytest.fixture
 def bro(monkeypatch):
     fake = FakeBRO()
-    monkeypatch.setattr(requests, "get", fake.get)
+    monkeypatch.setattr("api.comparisons.client.get_with_retry", fake.get)
+    monkeypatch.setattr("api.comparisons.gmn.client.get_with_retry", fake.get)
     return fake
 
 
