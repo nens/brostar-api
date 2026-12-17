@@ -1,8 +1,16 @@
 import logging
+import random
+from bisect import bisect_left, bisect_right
+from datetime import UTC, timedelta
+from email.utils import parsedate_to_datetime
 from logging import getLogger
 
-from celery import chain, chord, group, shared_task
-from django.db.models import F
+from celery import chain, shared_task
+from celery.exceptions import MaxRetriesExceededError
+from django.core.management import call_command
+from django.db.models import Q
+from django.utils import timezone
+from requests.exceptions import HTTPError
 
 import api.models as api_models
 from api.bro_import import bulk_import, config
@@ -22,6 +30,11 @@ logger = logging.getLogger("general")
 logger = getLogger(__name__)
 
 DUPLICATE_DELIVERY_FILENAME_SUFFIX = "_delivery_filename_suffix"
+
+
+@shared_task(queue="default", ignore_result=True)
+def cleanup_upload_tasks() -> None:
+    call_command("uploadtasks_cleanup")
 
 
 def _xml_upload_failure_message(error_detail: str | None) -> str:
@@ -536,189 +549,292 @@ def gmn_bulk_upload_task(
 
 
 # ---------------------------------------------------------------------------
-# Async bulk import – chord-based fan-out
+# Async bulk import – one sequential import chain per ImportTask
 # ---------------------------------------------------------------------------
 
-KNOWN_BRO_DOMAINS = set(config.object_importer_mapping.keys())
+STALE_IMPORT_AFTER = timedelta(minutes=30)
+IMPORT_WINDOW_SIZE = 50
+IMPORT_RATE_LIMIT_MAX_RETRIES = 10
+IMPORT_MAX_LOGGED_FAILURES = 20
+IMPORT_FAILURE_PREFIX = "Mislukt: "
 
 
 @shared_task(queue="default")
 def fetch_bro_ids_and_dispatch_task(import_task_instance_uuid: str) -> None:
-    """Entry point for the new async bulk import flow.
-
-    Fetches all BRO IDs for the domain/KVK stored in the ImportTask, then
-    dispatches a Celery chord:
-    - header: one ``import_single_object_task`` per BRO ID
-    - callback: ``finalize_bulk_import_task`` that marks the ImportTask done
-
-    The original ``import_bro_data_task`` is kept intact for backward
-    compatibility; new ImportTask signals call this task instead.
-    """
-    import_task = api_models.ImportTask.objects.get(uuid=import_task_instance_uuid)
-    import_task.status = "PROCESSING"
-    import_task.progress = 0.0
-    import_task.log = "Fetching BRO IDs…"
-    import_task.save(update_fields=["status", "progress", "log"])
-
-    try:
-        importer = bulk_import.BulkImporter(import_task_instance_uuid)
-        url = importer._create_bro_ids_import_url()
-        bro_ids = importer._fetch_bro_ids(url)
-    except Exception as e:
-        import_task.status = "FAILED"
-        import_task.log = f"Failed to fetch BRO IDs: {e}"
-        import_task.save(update_fields=["status", "log"])
-        logger.info(f"fetch_bro_ids_and_dispatch_task failed: {e}")
+    """Start an ImportTask's import chain, or resume it at its current ID."""
+    import_task = api_models.ImportTask.objects.filter(
+        uuid=import_task_instance_uuid
+    ).first()
+    if import_task is None:
         return
-
-    total = len(bro_ids)
-    if total == 0:
-        import_task.status = "COMPLETED"
-        import_task.progress = 100.0
-        import_task.log = "No BRO IDs found – nothing to import."
-        import_task.save(update_fields=["status", "progress", "log"])
-        return
-
-    import_task.log = f"Dispatching {total} import tasks…"
-    import_task.save(update_fields=["log"])
 
     force = import_task.log == "FORCE"
-    data_owner_id = str(import_task.data_owner_id)
-    bro_domain = import_task.bro_domain
-
-    # GLD imports make many sub-requests per object and need a dedicated
-    # rate-limited queue to avoid flooding the BRO API when parallel imports run.
-    task_sig = (
-        import_single_gld_object_task
-        if bro_domain == "GLD"
-        else import_single_object_task
+    started = api_models.ImportTask.objects.filter(
+        uuid=import_task_instance_uuid, status="PENDING"
+    ).update(
+        status="PROCESSING",
+        progress=import_task.progress or 0.0,
+        log=_build_import_log(import_task.log, "BRO-ID's ophalen..."),
+        updated=timezone.now(),
     )
+    if not started:
+        return
 
-    header = group(
-        task_sig.s(
-            bro_id,
-            bro_domain,
-            data_owner_id,
-            str(import_task_instance_uuid),
-            force,
-            total,
+    def fail(message: str) -> None:
+        api_models.ImportTask.objects.filter(uuid=import_task_instance_uuid).update(
+            status="FAILED", log=message, updated=timezone.now()
         )
-        for bro_id in bro_ids
-    )
-    callback = finalize_bulk_import_task.s(str(import_task_instance_uuid))
-    chord(header, callback).apply_async()
 
-
-def _run_single_object_import(
-    bro_id: str,
-    bro_domain: str,
-    data_owner_id: str,
-    import_task_instance_uuid: str,
-    force: bool,
-    total: int,
-) -> dict:
-    """Shared implementation for both object import tasks."""
-    from api.models import ImportTask, Organisation
+    if import_task.bro_domain not in config.object_importer_mapping:
+        fail("The import for this BRO domain is not available yet.")
+        return
 
     try:
-        importer_class = config.object_importer_mapping.get(bro_domain)
-        if importer_class is None:
-            return {
-                "bro_id": bro_id,
-                "success": False,
-                "error": f"Unknown domain: {bro_domain}",
-            }
+        bro_ids = bulk_import.fetch_sorted_bro_ids(
+            import_task.bro_domain, import_task.kvk_number
+        )
+    except Exception as e:
+        logger.exception("fetch_bro_ids_and_dispatch_task failed")
+        fail(f"Failed to fetch BRO IDs: {e}")
+        return
 
-        data_owner = Organisation.objects.get(uuid=data_owner_id)
-        importer = importer_class(bro_id, data_owner)
-        importer.run(force=force)
+    if not bro_ids:
+        api_models.ImportTask.objects.filter(uuid=import_task_instance_uuid).update(
+            status="COMPLETED",
+            progress=100.0,
+            log="No BRO IDs found – nothing to import.",
+            updated=timezone.now(),
+        )
+        return
 
-        # Atomically increment progress so concurrent tasks don't overwrite each other
-        increment = 100.0 / total
-        ImportTask.objects.filter(uuid=import_task_instance_uuid).update(
-            progress=F("progress") + increment
+    current_id = import_task.current_id
+    start = bisect_left(bro_ids, current_id) if current_id else 0
+    if start >= len(bro_ids):
+        _complete_import_task(import_task_instance_uuid, len(bro_ids))
+        return
+
+    _dispatch_import_window(
+        import_task_instance_uuid,
+        bro_ids,
+        start,
+        expected_id=current_id,
+        force=force,
+        resumed=bool(current_id),
+    )
+
+
+def _retry_after_seconds(response) -> float:
+    retry_after = response.headers.get("Retry-After") if response is not None else None
+    if retry_after:
+        try:
+            return max(0.0, float(retry_after))
+        except ValueError:
+            try:
+                retry_at = parsedate_to_datetime(retry_after)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=UTC)
+                return max(0.0, (retry_at - timezone.now()).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return 5.0 + random.uniform(0.0, 2.5)
+
+
+def _build_import_log(
+    previous_log: str | None, status_line: str, failure: str = ""
+) -> str:
+    """Compose the ImportTask log: a status line plus the most recent failures."""
+    failures = [
+        line
+        for line in (previous_log or "").splitlines()
+        if line.startswith(IMPORT_FAILURE_PREFIX)
+    ]
+    if failure:
+        failures.append(f"{IMPORT_FAILURE_PREFIX}{failure}")
+    return "\n".join([status_line, *failures[-IMPORT_MAX_LOGGED_FAILURES:]])
+
+
+def _complete_import_task(import_task_uuid: str, total: int) -> None:
+    import_task = api_models.ImportTask.objects.get(uuid=import_task_uuid)
+    api_models.ImportTask.objects.filter(
+        uuid=import_task_uuid, status="PROCESSING"
+    ).update(
+        status="COMPLETED",
+        progress=100.0,
+        log=_build_import_log(
+            import_task.log, f"Import voltooid: {total} BRO-ID's verwerkt."
+        ),
+        updated=timezone.now(),
+    )
+    logger.info("Completed import %s.", import_task_uuid)
+
+
+def _dispatch_import_window(
+    import_task_uuid: str,
+    bro_ids: list[str],
+    start: int,
+    expected_id: str | None,
+    force: bool,
+    resumed: bool = False,
+) -> None:
+    """Queue the next window of BRO-IDs as one sequential chain.
+
+    The chain ends with a task that fetches the following window, so a chain
+    message never carries more than IMPORT_WINDOW_SIZE steps.
+    """
+    window = bro_ids[start : start + IMPORT_WINDOW_SIZE]
+    previous_id = expected_id
+    steps = []
+    for offset, bro_id in enumerate(window):
+        steps.append(
+            import_bro_id_task.si(
+                import_task_uuid,
+                bro_id,
+                previous_id,
+                start + offset,
+                len(bro_ids),
+                force or (resumed and offset == 0),
+            )
+        )
+        previous_id = bro_id
+    steps.append(continue_import_task.si(import_task_uuid, window[-1], force))
+    chain(*steps).apply_async()
+
+
+@shared_task(bind=True, queue="default", ignore_result=True)
+def import_bro_id_task(
+    self,
+    import_task_uuid: str,
+    bro_id: str,
+    expected_id: str | None,
+    index: int,
+    total: int,
+    force: bool = False,
+) -> None:
+    """Import one BRO-ID and make it the ImportTask's current ID.
+
+    The current ID is only moved when it still equals ``expected_id``. A chain
+    that lost that race is a duplicate and stops here. Failed imports are
+    logged and skipped.
+    """
+    is_retry = self.request.retries > 0
+    import_task = (
+        api_models.ImportTask.objects.select_related("data_owner")
+        .filter(uuid=import_task_uuid)
+        .first()
+    )
+    claimable = Q(current_id=expected_id)
+    if is_retry:
+        claimable |= Q(current_id=bro_id)
+    claimed = import_task is not None and api_models.ImportTask.objects.filter(
+        claimable, uuid=import_task_uuid, status="PROCESSING"
+    ).update(
+        current_id=bro_id,
+        log=_build_import_log(
+            import_task.log, f"Bezig met {bro_id} ({index + 1}/{total})"
+        ),
+        updated=timezone.now(),
+    )
+    if not claimed:
+        self.request.chain = None
+        return
+
+    failure = ""
+    try:
+        importer_class = config.object_importer_mapping.get(import_task.bro_domain)
+        if importer_class is None or import_task.data_owner is None:
+            raise ValueError("Unknown BRO domain or ImportTask without data owner")
+        importer = importer_class(bro_id, import_task.data_owner)
+        importer.defer_rate_limits = True
+        importer.run(force=force or is_retry)
+    except HTTPError as error:
+        if error.response is not None and error.response.status_code == 429:
+            try:
+                raise self.retry(
+                    countdown=_retry_after_seconds(error.response),
+                    max_retries=IMPORT_RATE_LIMIT_MAX_RETRIES,
+                )
+            except MaxRetriesExceededError:
+                failure = f"{bro_id}: rate limit bleef bestaan"
+        else:
+            failure = f"{bro_id}: {error}"
+    except Exception as error:
+        failure = f"{bro_id}: {error}"
+
+    if failure:
+        logger.info("Error importing %s: %s", bro_id, failure)
+    else:
+        logger.info("Imported %s successfully.", bro_id)
+
+    current_log = (
+        api_models.ImportTask.objects.filter(uuid=import_task_uuid, current_id=bro_id)
+        .values_list("log", flat=True)
+        .first()
+    )
+    if current_log is not None:
+        api_models.ImportTask.objects.filter(
+            uuid=import_task_uuid, current_id=bro_id
+        ).update(
+            progress=round((index + 1) * 100.0 / total, 2),
+            log=_build_import_log(
+                current_log, f"Laatst verwerkt: {bro_id} ({index + 1}/{total})", failure
+            ),
+            updated=timezone.now(),
         )
 
-        logger.info(f"Imported {bro_id} successfully.")
-        return {"bro_id": bro_id, "success": True}
 
+@shared_task(queue="default", ignore_result=True)
+def continue_import_task(
+    import_task_uuid: str, last_id: str, force: bool = False
+) -> None:
+    """Queue the window after ``last_id``, or complete the ImportTask."""
+    import_task = api_models.ImportTask.objects.filter(
+        uuid=import_task_uuid, status="PROCESSING", current_id=last_id
+    ).first()
+    if import_task is None:
+        return
+
+    try:
+        bro_ids = bulk_import.fetch_sorted_bro_ids(
+            import_task.bro_domain, import_task.kvk_number
+        )
     except Exception as e:
-        logger.info(f"Error importing {bro_id}: {e}")
-        return {"bro_id": bro_id, "success": False, "error": str(e)}
+        # Left PROCESSING: the recovery task resumes it once it is stale.
+        logger.exception("Could not fetch BRO IDs to continue import")
+        api_models.ImportTask.objects.filter(uuid=import_task_uuid).update(
+            log=_build_import_log(
+                import_task.log, f"BRO-ID's ophalen mislukt, wacht op herstel: {e}"
+            )
+        )
+        return
 
-
-@shared_task(queue="default", rate_limit="20/m")
-def import_single_object_task(
-    bro_id: str,
-    bro_domain: str,
-    data_owner_id: str,
-    import_task_instance_uuid: str,
-    force: bool,
-    total: int,
-) -> dict:
-    """Import a single non-GLD BRO object and return a result dict.
-
-    This task is designed to never raise so that the chord callback always
-    fires, even when individual objects fail.
-
-    Rate-limited to 20/min per worker to stay within BRO API tolerances.
-    Increment is calculated per-task so progress stays accurate regardless of
-    task ordering.
-    """
-    return _run_single_object_import(
-        bro_id, bro_domain, data_owner_id, import_task_instance_uuid, force, total
-    )
-
-
-@shared_task(queue="gld_import", rate_limit="3/m")
-def import_single_gld_object_task(
-    bro_id: str,
-    bro_domain: str,
-    data_owner_id: str,
-    import_task_instance_uuid: str,
-    force: bool,
-    total: int,
-) -> dict:
-    """Import a single GLD object and return a result dict.
-
-    GLD imports make many sub-requests per object (one observation summary +
-    one request per observation), so they are rate-limited more aggressively
-    than other domains to avoid hitting the BRO API rate limit when multiple
-    GLD imports run in parallel.
-
-    Run workers for this queue with low concurrency, e.g.:
-        celery -A brostar_api worker -Q gld_import --concurrency=1
-    """
-    return _run_single_object_import(
-        bro_id, bro_domain, data_owner_id, import_task_instance_uuid, force, total
-    )
+    next_index = bisect_right(bro_ids, last_id)
+    if next_index >= len(bro_ids):
+        _complete_import_task(import_task_uuid, len(bro_ids))
+        return
+    _dispatch_import_window(import_task_uuid, bro_ids, next_index, last_id, force)
 
 
 @shared_task(queue="default")
-def finalize_bulk_import_task(
-    results: list[dict], import_task_instance_uuid: str
-) -> None:
-    """Chord callback: summarise results and mark ImportTask as COMPLETED or FAILED."""
-    import_task = api_models.ImportTask.objects.get(uuid=import_task_instance_uuid)
+def recover_bulk_import_tasks() -> dict[str, int]:
+    """Restart ImportTasks that never started or stopped making progress.
 
-    successes = sum(1 for r in results if r and r.get("success"))
-    failures = len(results) - successes
-    failed_ids = [r["bro_id"] for r in results if r and not r.get("success")]
+    A stalled ImportTask is reset to PENDING. Its import chain then resumes at
+    the ImportTask's current ID.
+    """
+    stale_before = timezone.now() - STALE_IMPORT_AFTER
+    stalled = api_models.ImportTask.objects.filter(
+        status="PROCESSING", updated__lt=stale_before
+    ).update(status="PENDING")
 
-    if successes == 0 and failures > 0:
-        import_task.status = "FAILED"
-    else:
-        import_task.status = "COMPLETED"
+    pending_ids = list(
+        api_models.ImportTask.objects.filter(status="PENDING").values_list(
+            "uuid", flat=True
+        )
+    )
+    for import_task_uuid in pending_ids:
+        fetch_bro_ids_and_dispatch_task.delay(str(import_task_uuid))
 
-    import_task.progress = 100.0
-    summary = f"Import voltooid: {successes} geslaagd, {failures} mislukt."
-    if failed_ids:
-        summary += f" Mislukte IDs: {', '.join(failed_ids[:20])}"
-        if len(failed_ids) > 20:
-            summary += f" … en {len(failed_ids) - 20} meer."
-    import_task.log = summary
-    import_task.save(update_fields=["status", "progress", "log"])
-    logger.info(f"finalize_bulk_import_task: {summary}")
+    return {"stalled_imports": stalled, "dispatched_imports": len(pending_ids)}
 
 
 # ---------------------------------------------------------------------------

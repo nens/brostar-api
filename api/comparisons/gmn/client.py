@@ -4,8 +4,8 @@ import logging
 
 import requests
 
-from api.corrections.client import DEFAULT_TIMEOUT, base_url
-from api.corrections.exceptions import BROUnavailable, ObjectNotFound
+from api.comparisons.client import base_url, get_with_retry
+from api.comparisons.exceptions import BROUnavailable, ObjectNotFound
 
 logger = logging.getLogger("general")
 
@@ -18,9 +18,7 @@ def fetch_gmn_xml(bro_id: str) -> str:
     url = f"{base_url()}/gm/gmn/v1/objects/{bro_id}"
 
     try:
-        response = requests.get(
-            url, params={"fullHistory": "ja"}, timeout=DEFAULT_TIMEOUT
-        )
+        response = get_with_retry(url, {"fullHistory": "ja"})
     except requests.RequestException as exc:
         logger.warning("BRO request failed for %s: %s", url, exc)
         raise BROUnavailable(

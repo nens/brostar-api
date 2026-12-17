@@ -7,13 +7,12 @@ from abc import ABC, abstractmethod
 from typing import IO, Any
 
 import polars as pl
-import requests
 import xmltodict
 from defusedxml.ElementTree import fromstring
 from django.conf import settings
-from requests.adapters import HTTPAdapter, Retry
 
 from api.bro_upload.bronhouderportaal_v3 import send_with_bearer
+from api.http_session import create_retry_session
 from api.models import ImportTask, Organisation
 from frd.models import (
     FRD,
@@ -37,6 +36,7 @@ from gpd.models import GPD, Report, VolumeSeries
 from guf.models import (
     GUF,
     DesignInstallation,
+    DesignLoop,
     DesignWell,
     EnergyCharacteristics,
     GUFEvent,
@@ -98,6 +98,7 @@ class ObjectImporter(ABC):
 
     bro_domain: str
     bro_category: str = "gm"
+    defer_rate_limits: bool = False
 
     def __init__(self, bro_id: str, data_owner: Organisation) -> None:
         if not bro_id.startswith(self.bro_domain):
@@ -106,16 +107,15 @@ class ObjectImporter(ABC):
         self.bro_id = bro_id
         self.data_owner = data_owner
 
-        self.s = requests.Session()
-        self.s.headers = {"Content-Type": "application/json"}
-        retry = Retry(
+        # 429 is not retried here: the importers handle rate limits themselves.
+        self.s = create_retry_session(
             total=6,
             backoff_factor=1,
-            status_forcelist=[500, 502, 503, 504],
+            status_forcelist=(500, 502, 503, 504),
+            pool_connections=5,
+            pool_maxsize=5,
+            headers={"Content-Type": "application/json"},
         )
-        adapter = HTTPAdapter(pool_connections=5, pool_maxsize=5, max_retries=retry)
-        self.s.mount("http://", adapter)
-        self.s.mount("https://", adapter)
 
     def _to_float(self, value: Any, default: float = 0.0) -> float:
         if value is None:
@@ -132,6 +132,17 @@ class ObjectImporter(ABC):
         if isinstance(element, dict):
             return element.get("#text")
         return element
+
+    @staticmethod
+    def _as_list(value: Any) -> list[Any]:
+        """Normalise an xmltodict value (missing, single element or list) to a list."""
+        if value is None or value == "":
+            return []
+        return value if isinstance(value, list) else [value]
+
+    @staticmethod
+    def _strip_namespace(key: str) -> str:
+        return key.split(":", 1)[-1]
 
     def _extract_flexible_date_value(self, value: Any) -> str | None:
         if isinstance(value, dict):
@@ -1228,6 +1239,8 @@ class GLDObjectImporter(ObjectImporter):
         for attempt in range(max_retries + 1):
             r = self.s.get(url=url)
             if r.status_code == 429:
+                if self.defer_rate_limits:
+                    r.raise_for_status()
                 if attempt == max_retries:
                     r.raise_for_status()
                 wait_time = int(r.headers.get("Retry-After", 5))
@@ -1253,6 +1266,8 @@ class GLDObjectImporter(ObjectImporter):
         for attempt in range(max_retries + 1):
             r = self.s.get(url=url)
             if r.status_code == 429:
+                if self.defer_rate_limits:
+                    r.raise_for_status()
                 if attempt == max_retries:
                     r.raise_for_status()
                 wait_time = int(r.headers.get("Retry-After", 5))
@@ -1439,11 +1454,14 @@ class FRDObjectImporter(ObjectImporter):
             return
         configs = raw if isinstance(raw, list) else [raw]
 
-        MeasurementConfiguration.objects.filter(frd=frd).delete()
+        MeasurementConfiguration.objects.filter(
+            frd=frd, data_owner=self.data_owner
+        ).delete()
         for config in configs:
             mc = config.get("frdcommon:MeasurementConfiguration", {})
             MeasurementConfiguration.objects.create(
                 frd=frd,
+                data_owner=self.data_owner,
                 measurement_configuration_id=mc.get(
                     "frdcommon:measurementConfigurationID"
                 ),
@@ -1459,11 +1477,14 @@ class FRDObjectImporter(ObjectImporter):
             return
         measurements = raw if isinstance(raw, list) else [raw]
 
-        GeoElectricMeasurement.objects.filter(frd=frd).delete()
+        GeoElectricMeasurement.objects.filter(
+            frd=frd, data_owner=self.data_owner
+        ).delete()
         for item in measurements:
             gem_data = item.get("frdcommon:GeoElectricMeasurement", {})
             gem = GeoElectricMeasurement.objects.create(
                 frd=frd,
+                data_owner=self.data_owner,
                 measurement_date=gem_data.get("frdcommon:measurementDate", None),
                 determination_procedure=self._text_or_none(
                     gem_data.get("frdcommon:determinationProcedure", None)
@@ -1486,6 +1507,7 @@ class FRDObjectImporter(ObjectImporter):
         for measure in measures:
             GeoElectricMeasure.objects.create(
                 geo_electric_measurement=gem,
+                data_owner=self.data_owner,
                 resistance=self._text_or_none(
                     measure.get("frdcommon:resistance", None)
                 ),
@@ -1510,6 +1532,7 @@ class FRDObjectImporter(ObjectImporter):
         )
         CalculatedApparentFormationResistance.objects.create(
             geo_electric_measurement=gem,
+            data_owner=self.data_owner,
             evaluation_procedure=self._text_or_none(
                 calc_data.get("frdcommon:evaluationProcedure", None)
             ),
@@ -1592,12 +1615,15 @@ class GUFObjectImporter(ObjectImporter):
         start_time_str = self._extract_flexible_date_value(start_time_data)
 
         # Extract licence data for GUF fields.
-        # The XML may contain multiple <licence> elements, which xmltodict parses as a list.
-        # Use the first licence entry for GUF-level fields.
-        licence_raw = guf_ppo.get("licence", {})
-        if isinstance(licence_raw, list):
-            licence_raw = licence_raw[0]
+        # The XML may contain multiple <licence> elements (a new licence automatically
+        # ends the previous one), so use the one that is currently active.
+        licence_raw = self._select_active_licence(guf_ppo.get("licence"))
         licence_data = licence_raw.get("gufcommon:LicenceGroundwaterUsage", {})
+        end_time_str = self._extract_flexible_date_value(
+            lifespan.get("gufcommon:endTime")
+        ) or self._extract_flexible_date_value(
+            (licence_data.get("gufcommon:lifespan") or {}).get("gufcommon:endTime")
+        )
         identification_licence = licence_data.get("gufcommon:identificationLicence")
         legal_type = self._extract_text_from_xml_element(
             licence_data.get("gufcommon:legalType")
@@ -1621,33 +1647,9 @@ class GUFObjectImporter(ObjectImporter):
         ]
 
         # Extract licensed quantities (array with units)
-        licensed_quantities = []
-        license_quantities_raw = licence_data.get("gufcommon:licensedQuantity", [])
-        if isinstance(license_quantities_raw, dict):
-            license_quantities_raw = [license_quantities_raw]
-
-        for qty in license_quantities_raw:
-            qty_obj = {
-                "licensed_in_out": self._extract_text_from_xml_element(
-                    qty.get("gufcommon:licensedInOut")
-                ),
-            }
-            # Handle quantities with units
-            for period in ["Hour", "Day", "Month", "Quarter", "Year"]:
-                key = f"gufcommon:maximumPer{period}"
-                if qty.get(key):
-                    value_data = qty.get(key)
-                    if isinstance(value_data, dict):
-                        qty_obj[f"maximum_per_{period.lower()}"] = {
-                            "value": value_data.get("#text"),
-                            "unit": value_data.get("@uom", "m3"),
-                        }
-                    else:
-                        qty_obj[f"maximum_per_{period.lower()}"] = {
-                            "value": value_data,
-                            "unit": "m3",
-                        }
-            licensed_quantities.append(qty_obj)
+        licensed_quantities = self._parse_licensed_quantities(
+            licence_data.get("gufcommon:licensedQuantity")
+        )
 
         # Create or update GUF object
         guf_obj, _ = GUF.objects.update_or_create(
@@ -1658,6 +1660,7 @@ class GUFObjectImporter(ObjectImporter):
                 "quality_regime": quality_regime,
                 "delivery_context": delivery_context,
                 "start_time": self._parse_flexible_date(start_time_str),
+                "end_time": self._parse_flexible_date(end_time_str),
                 "identification_licence": identification_licence,
                 "legal_type": legal_type,
                 "primary_usage_type": primary_usage_type,
@@ -1668,6 +1671,257 @@ class GUFObjectImporter(ObjectImporter):
         )
 
         return guf_obj
+
+    def _select_active_licence(self, licence_raw: Any) -> dict[str, Any]:
+        """Pick the licence that has no end time, else the one that started last."""
+        licences = [lic for lic in self._as_list(licence_raw) if isinstance(lic, dict)]
+        if not licences:
+            return {}
+
+        def lifespan(lic: dict[str, Any]) -> dict[str, Any]:
+            data = lic.get("gufcommon:LicenceGroundwaterUsage") or {}
+            return data.get("gufcommon:lifespan") or {}
+
+        def start(lic: dict[str, Any]) -> datetime.date:
+            parsed = self._parse_flexible_date(
+                self._extract_flexible_date_value(
+                    lifespan(lic).get("gufcommon:startTime")
+                )
+            )
+            return parsed or datetime.date.min
+
+        active = [lic for lic in licences if not lifespan(lic).get("gufcommon:endTime")]
+        return max(active or licences, key=start)
+
+    def _parse_licensed_quantities(self, raw_quantities: Any) -> list[dict[str, Any]]:
+        licensed_quantities = []
+        for qty in self._as_list(raw_quantities):
+            qty_obj: dict[str, Any] = {
+                "licensed_in_out": self._extract_text_from_xml_element(
+                    qty.get("gufcommon:licensedInOut")
+                ),
+            }
+            for period in ["Hour", "Day", "Month", "Quarter", "Year"]:
+                value_data = qty.get(f"gufcommon:maximumPer{period}")
+                if not value_data:
+                    continue
+                if isinstance(value_data, dict):
+                    qty_obj[f"maximum_per_{period.lower()}"] = {
+                        "value": value_data.get("#text"),
+                        "unit": value_data.get("@uom", "m3"),
+                    }
+                else:
+                    qty_obj[f"maximum_per_{period.lower()}"] = {
+                        "value": value_data,
+                        "unit": "m3",
+                    }
+            licensed_quantities.append(qty_obj)
+        return licensed_quantities
+
+    @staticmethod
+    def _number_or_none(value: Any, as_int: bool = False) -> int | float | None:
+        if isinstance(value, dict):
+            value = value.get("#text")
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        return int(number) if as_int else number
+
+    def _extract_geometry(self, geometry: Any) -> tuple[str | None, str | None]:
+        """Return (geometry type, coordinate string) of a Point or LineString."""
+        if not isinstance(geometry, dict):
+            return None, None
+        inner = geometry.get("gufcommon:PointOrCurveOrSurface", geometry)
+        point = inner.get("gml:Point")
+        if isinstance(point, dict):
+            return "Point", point.get("gml:pos")
+        line = inner.get("gml:LineString")
+        if isinstance(line, dict):
+            pos_list = line.get("gml:posList")
+            if pos_list is None:
+                pos_list = " ".join(
+                    self._extract_text_from_xml_element(p) or ""
+                    for p in self._as_list(line.get("gml:pos"))
+                )
+            return "LineString", self._extract_text_from_xml_element(pos_list)
+        return None, None
+
+    def _build_design_installation_payload(
+        self, installation: dict[str, Any]
+    ) -> dict[str, Any]:
+        energy_raw = installation.get("gufcommon:energyCharacteristics") or {}
+        int_fields = {
+            "energy_cold": "energyCold",
+            "energy_warm": "energyWarm",
+            "average_cold_water": "averageColdWater",
+            "average_warm_water": "averageWarmWater",
+            "maximum_year_quantity_cold": "maximumYearQuantityCold",
+            "maximum_year_quantity_warm": "maximumYearQuantityWarm",
+        }
+        float_fields = {
+            "maximum_infiltration_temperature_warm": "maximumInfiltrationTemperatureWarm",
+            "average_infiltration_temperature_cold": "averageInfiltrationTemperatureCold",
+            "average_infiltration_temperature_warm": "averageInfiltrationTemperatureWarm",
+            "power_cold": "powerCold",
+            "power_warm": "powerWarm",
+            "power": "power",
+        }
+        energy: dict[str, Any] = {}
+        for field, tag in int_fields.items():
+            energy[field] = self._number_or_none(
+                energy_raw.get(f"gufcommon:{tag}"), as_int=True
+            )
+        for field, tag in float_fields.items():
+            energy[field] = self._number_or_none(energy_raw.get(f"gufcommon:{tag}"))
+
+        loops = []
+        for raw_loop in self._as_list(installation.get("gufcommon:designLoop")):
+            loop = raw_loop.get("gufcommon:DesignLoop", raw_loop)
+            geometry_type, pos = self._extract_geometry(loop.get("gufcommon:geometry"))
+            loops.append(
+                {
+                    "design_loop_id": loop.get("gufcommon:designLoopId"),
+                    "design_loop_pos": pos or "",
+                    "loop_type": self._extract_text_from_xml_element(
+                        loop.get("gufcommon:loopType")
+                    ),
+                    "geometry_type": geometry_type or "Point",
+                }
+            )
+
+        wells = []
+        for raw_well in self._as_list(installation.get("gufcommon:designWell")):
+            well = raw_well.get("gufcommon:DesignWell", raw_well)
+            _, well_pos = self._extract_geometry(well.get("gufcommon:geometry"))
+            screen_raw = well.get("gufcommon:designScreen")
+            screen = None
+            if screen_raw:
+                screen = {
+                    "screen_type": self._extract_text_from_xml_element(
+                        screen_raw.get("gufcommon:screenType")
+                    ),
+                    "design_screen_top": self._number_or_none(
+                        screen_raw.get("gufcommon:designScreenTop")
+                    ),
+                    "design_screen_bottom": self._number_or_none(
+                        screen_raw.get("gufcommon:designScreenBottom")
+                    ),
+                }
+            wells.append(
+                {
+                    "design_well_id": well.get("gufcommon:designWellId"),
+                    "well_functions": [
+                        self._extract_text_from_xml_element(wf)
+                        for wf in self._as_list(well.get("gufcommon:wellFunction"))
+                    ],
+                    "height": self._number_or_none(well.get("gufcommon:height")),
+                    "well_pos": well_pos or "",
+                    "geometry_publicly_available": self._extract_text_from_xml_element(
+                        well.get("gufcommon:geometryPubliclyAvailable")
+                    ),
+                    "maximum_well_depth": self._number_or_none(
+                        well.get("gufcommon:maximumWellDepth")
+                    ),
+                    "maximum_well_depth_publicly_available": self._extract_text_from_xml_element(
+                        well.get("gufcommon:maximumWellDepthPubliclyAvailable")
+                    ),
+                    "maximum_well_capacity": self._number_or_none(
+                        well.get("gufcommon:maximumWellCapacity")
+                    ),
+                    "relative_temperature": self._extract_text_from_xml_element(
+                        well.get("gufcommon:relativeTemperature")
+                    ),
+                    "design_screen": screen,
+                }
+            )
+
+        _, installation_pos = self._extract_geometry(
+            installation.get("gufcommon:geometry")
+        )
+        payload = {
+            "design_installation_id": installation.get(
+                "gufcommon:designInstallationId"
+            ),
+            "installation_function": self._extract_text_from_xml_element(
+                installation.get("gufcommon:installationFunction")
+            ),
+            "design_installation_pos": installation_pos or "",
+            "licensed_quantities": self._licensed_quantities_payload(
+                installation.get("gufcommon:licensedQuantity")
+            ),
+            "design_loops": loops,
+            "design_wells": wells,
+        }
+        # Optional for IMBRO/A when the installation is a bodemenergiesysteem.
+        if energy_raw:
+            payload["energy_characteristics"] = energy
+        return payload
+
+    def _licensed_quantities_payload(self, raw_quantities: Any) -> list[dict[str, Any]]:
+        payload = []
+        for qty in self._parse_licensed_quantities(raw_quantities):
+            item: dict[str, Any] = {"licensed_in_out": qty["licensed_in_out"]}
+            for key, value in qty.items():
+                if key.startswith("maximum_per_"):
+                    item[key] = self._number_or_none(value["value"], as_int=True)
+            payload.append(item)
+        return payload
+
+    def _build_start_registration_payload(
+        self, parent_payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        licence_raw = self._as_list(parent_payload.get("gufcommon:licence"))
+        licence = (
+            licence_raw[0].get("gufcommon:LicenceGroundwaterUsage", {})
+            if licence_raw
+            else {}
+        )
+        usage = licence.get("gufcommon:usageTypeFacility") or {}
+
+        start_time = self._extract_flexible_date_value(
+            (parent_payload.get("gufcommon:lifespan") or {}).get("gufcommon:startTime")
+        ) or self._extract_flexible_date_value(
+            (licence.get("gufcommon:lifespan") or {}).get("gufcommon:startTime")
+        )
+
+        installations = [
+            self._build_design_installation_payload(
+                raw.get("gufcommon:DesignInstallation", raw)
+            )
+            for raw in self._as_list(licence.get("gufcommon:designInstallation"))
+        ]
+
+        return {
+            # Not part of the dispatched document, but required by the model.
+            "object_id_accountable_party": parent_payload.get(
+                "gufcommon:objectIdAccountableParty"
+            )
+            or "",
+            "delivery_context": self._extract_text_from_xml_element(
+                parent_payload.get("gufcommon:deliveryContext")
+            ),
+            "start_time": start_time,
+            "licence_gml_id": (licence.get("@gml:id") or ""),
+            "identification_licence": licence.get("gufcommon:identificationLicence"),
+            "legal_type": self._extract_text_from_xml_element(
+                licence.get("gufcommon:legalType")
+            ),
+            "primary_usage_type": self._extract_text_from_xml_element(
+                usage.get("gufcommon:primaryUsageType")
+            ),
+            "secondary_usage_types": [
+                self._extract_text_from_xml_element(st)
+                for st in self._as_list(usage.get("gufcommon:secondaryUsageType"))
+            ],
+            "human_consumption": self._extract_text_from_xml_element(
+                usage.get("gufcommon:humanConsumption")
+            ),
+            "licensed_quantities": self._licensed_quantities_payload(
+                licence.get("gufcommon:licensedQuantity")
+            ),
+            "design_installations": installations,
+        }
 
     def _build_add_realised_installation_payload(
         self, parent_payload: dict[str, Any]
@@ -1771,6 +2025,8 @@ class GUFObjectImporter(ObjectImporter):
 
         if model_name == "GUFAddRealisedInstallation":
             payload = self._build_add_realised_installation_payload(parent_payload)
+        elif model_name == "GUFStartRegistration":
+            payload = self._build_start_registration_payload(parent_payload)
         else:
             payload = parent_payload
 
@@ -1860,14 +2116,49 @@ class GUFObjectImporter(ObjectImporter):
                     defaults={
                         "installation_function": installation_function,
                         "design_installation_pos": pos,
+                        "licensed_quantities": self._parse_licensed_quantities(
+                            installation_obj.get("gufcommon:licensedQuantity")
+                        ),
                     },
                 )
 
                 # Process energy characteristics for this installation
                 self._save_energy_characteristics(installation_obj, installation_model)
 
+                # Process loops for this installation
+                self._save_loops_for_installation(installation_obj, installation_model)
+
                 # Process wells for this installation
                 self._save_wells_for_installation(installation_obj, installation_model)
+
+    def _save_loops_for_installation(
+        self, installation_obj: dict[str, Any], installation_model
+    ) -> None:
+        for loop_data in self._as_list(installation_obj.get("gufcommon:designLoop")):
+            loop_obj = loop_data.get("gufcommon:DesignLoop", loop_data)
+            geometry_type, pos = self._extract_geometry(
+                loop_obj.get("gufcommon:geometry")
+            )
+            lifespan = loop_obj.get("gufcommon:lifespan") or {}
+            start = self._extract_flexible_date_value(
+                lifespan.get("gufcommon:startTime")
+            )
+            end = self._extract_flexible_date_value(lifespan.get("gufcommon:endTime"))
+
+            DesignLoop.objects.update_or_create(
+                installation=installation_model,
+                design_loop_id=loop_obj.get("gufcommon:designLoopId"),
+                data_owner=self.data_owner,
+                defaults={
+                    "loop_type": self._extract_text_from_xml_element(
+                        loop_obj.get("gufcommon:loopType")
+                    ),
+                    "start_date": self._parse_flexible_date(start),
+                    "end_date": self._parse_flexible_date(end),
+                    "geometry_type": geometry_type,
+                    "design_loop_pos": pos,
+                },
+            )
 
     def _save_energy_characteristics(
         self, installation_obj: dict[str, Any], installation_model

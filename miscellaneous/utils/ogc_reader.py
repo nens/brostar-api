@@ -2,8 +2,9 @@ import json
 import time
 
 import geopandas as gpd
-import requests
 from shapely.geometry import Point
+
+from api.http_session import create_retry_session
 
 
 class DataRetrieverOGC:
@@ -84,10 +85,11 @@ class DataRetrieverOGC:
 
 def request_from_pdok(type, bbox) -> list:
     basis_url = "https://api.pdok.nl"
-    ogc_verzoek = requests.get(
-        f"{basis_url}/bzk/bro-gminsamenhang-karakteristieken/ogc/v1/collections/gm_{type}/items?bbox={bbox[0]}%2C{bbox[1]}%2C{bbox[2]}%2C{bbox[3]}&f=json&limit=1000",
-        timeout=30,
-    )
+    with create_retry_session(total=3, backoff_factor=1) as session:
+        ogc_verzoek = session.get(
+            f"{basis_url}/bzk/bro-gminsamenhang-karakteristieken/ogc/v1/collections/gm_{type}/items?bbox={bbox[0]}%2C{bbox[1]}%2C{bbox[2]}%2C{bbox[3]}&f=json&limit=1000",
+            timeout=30,
+        )
     try:
         features = json.loads(ogc_verzoek.text)["features"]
     except Exception as e:

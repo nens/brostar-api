@@ -4,8 +4,8 @@ import logging
 
 import requests
 
-from api.corrections.client import DEFAULT_TIMEOUT, base_url
-from api.corrections.exceptions import BROUnavailable, ObjectNotFound
+from api.comparisons.client import base_url, get_with_retry
+from api.comparisons.exceptions import BROUnavailable, ObjectNotFound
 
 logger = logging.getLogger("general")
 
@@ -22,7 +22,7 @@ def fetch_gmw_xml(bro_id: str, full_history: bool) -> str:
     params = {"fullHistory": "ja"} if full_history else None
 
     try:
-        response = requests.get(url, params=params, timeout=DEFAULT_TIMEOUT)
+        response = get_with_retry(url, params)
     except requests.RequestException as exc:
         logger.warning("BRO request failed for %s: %s", url, exc)
         raise BROUnavailable(

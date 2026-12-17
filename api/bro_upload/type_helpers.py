@@ -21,7 +21,7 @@ QualityRegimeOptions = Literal["IMBRO", "IMBRO/A"]
 CorrectionReasonOptions = Literal[
     "eigenCorrectie", "bronhouder", "kwaliteitsregime", "inOnderzoek"
 ]
-BroDomainOptions = Literal["GMW", "GMN", "GAR", "GLD", "FRD", "GUF"]
+BroDomainOptions = Literal["GMW", "GMN", "GAR", "GLD", "FRD", "GUF", "SAD", "SLD"]
 RequestTypeOptions = Literal["registration", "replace", "insert", "move", "delete"]
 RegistrationTypeOptions = Literal[
     "GMW_Construction",
@@ -53,6 +53,12 @@ RegistrationTypeOptions = Literal[
     "GPD_StartRegistration",
     "GPD_AddReport",
     "GPD_EndRegistration",
+    "SAD",
+    "SLD_CompleteReport",
+    "SLD_StartReport",
+    "SLD_ChangeSoilLocationData",
+    "SLD_NewDecision",
+    "SLD_SoilLocationFinalisation",
 ]
 
 LimitSymbolOptions = Literal["LT", "GT"]
@@ -96,6 +102,10 @@ InstallationFunctionOptions = Literal[
 GUFDeliveryContextOptions = Literal[
     "waterwet",
     "omgevingswet",
+    "wetMilieubeheer",
+    "besluitLozenBuitenInrichtingen",
+    "wetMilieubeheerOfBesluitLozenBuitenInrichtingen",
+    "archiefoverdracht",
 ]
 
 # 6.7 Putfunctie (Well Function) - used for well_functions

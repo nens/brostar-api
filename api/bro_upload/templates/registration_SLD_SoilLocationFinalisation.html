@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<registrationRequest
+  xmlns="http://www.broservices.nl/xsd/issld/1.0"
+  xmlns:sldcom="http://www.broservices.nl/xsd/sldcommon/1.0"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.broservices.nl/xsd/issld/1.0 https://schema.broservices.nl/xsd/issld/1.0/issld-messages.xsd">
+  <sldcom:requestReference>{{ metadata.requestReference }}</sldcom:requestReference>
+  {% if metadata.deliveryAccountableParty %}
+  <sldcom:deliveryAccountableParty>{{ metadata.deliveryAccountableParty }}</sldcom:deliveryAccountableParty>
+  {% endif %}
+  {% if metadata.broId %}
+  <sldcom:broId>{{ metadata.broId }}</sldcom:broId>
+  {% endif %}
+  <sldcom:qualityRegime>{{ metadata.qualityRegime }}</sldcom:qualityRegime>
+  <sourceDocument>
+    <sldcom:SLD_SoilLocationFinalisation>
+      <sldcom:eventDate>{{ sourcedocs_data.eventDate }}</sldcom:eventDate>
+    </sldcom:SLD_SoilLocationFinalisation>
+  </sourceDocument>
+</registrationRequest>

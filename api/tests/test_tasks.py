@@ -5,9 +5,18 @@ from celery.exceptions import Retry
 
 from api.tasks import (
     check_delivery_status_task,
+    cleanup_upload_tasks,
     deliver_xml_file_task,
     validate_xml_file_task,
 )
+
+
+def test_cleanup_upload_tasks_invokes_management_command(mocker):
+    call_command = mocker.patch("api.tasks.call_command")
+
+    cleanup_upload_tasks()
+
+    call_command.assert_called_once_with("uploadtasks_cleanup")
 
 
 @mock.patch("api.tasks.api_models.UploadTask.objects.get")
