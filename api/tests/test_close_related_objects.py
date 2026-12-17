@@ -201,14 +201,14 @@ def test_removal_ends_the_measuring_point_on_the_well(organisation, bro):
 @pytest.mark.django_db
 def test_completed_dossiers_are_left_alone(organisation, bro):
     # The BRO keeps listing a dossier after it has been closed.
-    bro.add_dossier("gld", "GLD_CLOSED", status="voltooid")
-    bro.add_dossier("frd", "FRD_CLOSED", status="voltooid")
-    bro.add_dossier("gld", "GLD_NEW", status="geregistreerd")
+    bro.add_dossier("gld", "GLD000000015112", status="voltooid")
+    bro.add_dossier("frd", "FRD000000025112", status="voltooid")
+    bro.add_dossier("gld", "GLD000000165112", status="geregistreerd")
 
     remove_well(organisation)
 
     closures = UploadTask.objects.exclude(registration_type="GMW_Removal")
-    assert [closure.metadata["broId"] for closure in closures] == ["GLD_NEW"]
+    assert [closure.metadata["broId"] for closure in closures] == ["GLD000000165112"]
 
 
 @pytest.mark.django_db
@@ -233,9 +233,9 @@ def test_only_current_measuring_points_on_this_well_are_ended(organisation, bro)
 def test_only_objects_of_the_organisation_or_the_accountable_party_are_closed(
     organisation, bro
 ):
-    bro.add_dossier("gld", "GLD_OWN", kvk=OWN_KVK)
-    bro.add_dossier("gld", "GLD_CLIENT", kvk=CLIENT_KVK)
-    bro.add_dossier("gld", "GLD_OTHER", kvk=OTHER_KVK)
+    bro.add_dossier("gld", "GLD000000015112", kvk=OWN_KVK)
+    bro.add_dossier("gld", "GLD000000025187", kvk=CLIENT_KVK)
+    bro.add_dossier("gld", "GLD000000035124", kvk=OTHER_KVK)
     bro.add_net("GMN_OTHER", [("MP1", WELL, 1, False)], kvk=OTHER_KVK)
 
     removal = remove_well(organisation)
@@ -244,13 +244,13 @@ def test_only_objects_of_the_organisation_or_the_accountable_party_are_closed(
     assert {
         c.metadata["broId"]: c.metadata["deliveryAccountableParty"] for c in closures
     } == {
-        "GLD_OWN": OWN_KVK,
-        "GLD_CLIENT": CLIENT_KVK,
+        "GLD000000015112": OWN_KVK,
+        "GLD000000025187": CLIENT_KVK,
     }
     # The user can see that something of another party is still open.
     assert removal.log.endswith(
         "Niet gesloten, van een andere bronhouder: "
-        "GLD_Closure GLD_OTHER (KvK 11111111), "
+        "GLD_Closure GLD000000035124 (KvK 11111111), "
         "GMN_MeasuringPointEndDate GMN_OTHER MP1 (KvK 11111111)."
     )
 
