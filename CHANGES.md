@@ -1,6 +1,6 @@
 # Changelog for BROStar API
 
-## 1.87 (unreleased)
+## 2.0 (2026-12-18)
 
 
 -   Feature [CeleryBeat]: Now uses Celery Beat to reschedule stalled ImportTasks, also available for other scheduleable tasks.
