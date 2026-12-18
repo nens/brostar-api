@@ -29,6 +29,7 @@
 
 BREAKING CHANGES:
 -   Removed [GLD-Correction]: The GLD-Correction endpoint will no longer be supported. Due to little use and the large amounts of complexity it adds.
+-   Removed [DuplicateCheck]: The old duplicate check option, without login, has been discontinued.
 
 
 ## 1.86 (2026-12-01)

@@ -5,13 +5,6 @@ from miscellaneous import views
 app_name = "miscellaneous"
 
 urlpatterns = [
-    path("duplicaten/", views.duplicates_index, name="duplicaat_index"),
-    path("duplicaten/process/", views.duplicates_process, name="duplicaat_process"),
-    path(
-        "duplicaten/download/<str:filename>/",
-        views.duplicates_download,
-        name="duplicaat_download_file",
-    ),
     path("berichten-hulp/uitleg/", views.berichten_uitleg, name="berichten_uitleg"),
     path("berichten-hulp/", views.berichten_index, name="berichten_index"),
     path("berichten-hulp/gmw/", views.berichten_gmw, name="berichten_gmw"),
