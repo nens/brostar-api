@@ -21,13 +21,16 @@
 -   Chore [Dependencies]: Bump nens-auth-client to address a deprecation warning.
 -   Chore [Dependencies]: Bump pre-commit version
 -   Chore [Files]: Cleanup unused files
+-   Chore [UploadTask]: Capped GLDAddition MTVPs count to 10_000
 -   Chore [upload_datamodels]: Fix two Pydantic deprecation warnings.
 -   Chore [Docker]: Extend .dockerignore file.
 -   Chore [Dependencies]: Address dependabot warnings by bumping packages.
+-   Chore [DRF]: Fix UnorderedObjectListWarning.
 
 
 BREAKING CHANGES:
 -   Removed [GLD-Correction]: The GLD-Correction endpoint will no longer be supported. Due to little use and the large amounts of complexity it adds.
+-   Removed [DuplicateCheck]: The old duplicate check option, without login, has been discontinued.
 
 
 ## 1.86 (2026-12-01)
