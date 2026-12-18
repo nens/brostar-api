@@ -1239,3 +1239,39 @@ def test_post_save_uploadtask_triggers_delete_objects_frd_gem_measurement(
     )
 
     assert GeoElectricMeasurement.objects.filter(frd=frd).count() == 0
+
+
+@pytest.mark.django_db
+def test_pre_save_uploadtask_sets_bro_id(
+    organisation: Organisation,  # noqa: F811
+):
+    upload_task = UploadTask.objects.create(
+        data_owner=organisation,
+        bro_domain="GMN",
+        registration_type="GMN_Closure",
+        request_type="registration",
+        status="PENDING",
+        bro_id=None,
+        metadata={"broId": "GMN000000000012"},
+        sourcedocument_data={"endDateMonitoring": "2024-01-01"},
+    )
+
+    assert upload_task.bro_id == "GMN000000000012"
+
+
+@pytest.mark.django_db
+def test_pre_save_uploadtask_does_not_override_existing_bro_id(
+    organisation: Organisation,  # noqa: F811
+):
+    upload_task = UploadTask.objects.create(
+        data_owner=organisation,
+        bro_domain="GMN",
+        registration_type="GMN_Closure",
+        request_type="registration",
+        status="FAILED",
+        bro_id="GMN000000000099",
+        metadata={"broId": "GMN000000000012"},
+        sourcedocument_data={"endDateMonitoring": "2024-01-01"},
+    )
+
+    assert upload_task.bro_id == "GMN000000000099"
