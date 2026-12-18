@@ -12,6 +12,7 @@
 -   Enhancement [Credentials]: Provide BRO-error message when trying to send a BRO-Upload with no tokens set
 -   Enhancement [Credentials]: Provide BRO-error message when sending false tokens to the BRO
 -   Enhancement [UploadTask]: Automatically append ` (n)` to the requestReference if the upload was already registered by the BRO.
+-   Enhancement [UploadTask]: Register BRO-ID from metadata into bro_id field for searchability
 -   Enhancement [GMW]: Comparison derives the cause of a new height: `tube_changed` gives Lengthening/Shortening (true) or PositionsMeasuring (false), a ground level change above 50 cm gives Shift. A missing positioning method is taken from the BRO.
 -   Enhancement [UploadTask]: Automatically append ` (n)` to the requestReference if the upload was already registered by the BRO.
 -   Enhancement [ImportTask]: Add current-id to process from stalled point.

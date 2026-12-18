@@ -114,11 +114,20 @@ def create_user_profile(sender, instance: User, created, **kwargs):
             user_profile.save()
 
 
+def _retrieve_bro_id_from(metadata: dict) -> str | None:
+    """Retrieve the BRO ID from the metadata dictionary."""
+    return metadata.get("broId")
+
+
 @receiver(pre_save, sender=UploadTask)
-def pre_save_upload_task(sender, instance: UploadTask, **kwargs):
+def pre_save_upload_task(sender, instance: UploadTask, **kwargs):  # noqa C901
     """Handle registration where it should be an insert."""
     if not isinstance(instance.bro_errors, str):
         instance.bro_errors = str(instance.bro_errors)
+
+    if instance.bro_id is None:
+        # Set BRO-ID if known, to be searchable even when a task fails
+        instance.bro_id = _retrieve_bro_id_from(instance.metadata)
 
     # Raw XML uploads bypass template logic; do not apply any auto-corrections.
     if instance.metadata.get("_is_raw_xml"):
