@@ -22,6 +22,8 @@
 -   Chore [Files]: Cleanup unused files
 -   Chore [upload_datamodels]: Fix two Pydantic deprecation warnings.
 -   Chore [Docker]: Extend .dockerignore file.
+-   Chore [Dependencies]: Address dependabot warnings by bumping packages.
+
 
 BREAKING CHANGES:
 -   Removed [GLD-Correction]: The GLD-Correction endpoint will no longer be supported. Due to little use and the large amounts of complexity it adds.
