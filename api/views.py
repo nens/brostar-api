@@ -416,9 +416,19 @@ class UploadTaskViewSet(mixins.UserOrganizationMixin, viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend]
     filterset_class = filters.UploadTaskFilter
 
-    def create(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+    def create(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:  # noqa C901
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+
+        if serializer.validated_data["registration_type"] == "GLD_Addition":
+            measurement_tvps = serializer.validated_data["sourcedocument_data"][
+                "timeValuePairs"
+            ]
+            if len(measurement_tvps) > 10_000:
+                return Response(
+                    {"detail": "Too many measurement provided, limit is 10 000."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         # Validate the metadata input
         try:

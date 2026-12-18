@@ -20,6 +20,7 @@
 -   Chore [Dependencies]: Bump nens-auth-client to address a deprecation warning.
 -   Chore [Dependencies]: Bump pre-commit version
 -   Chore [Files]: Cleanup unused files
+-   Chore [UploadTask]: Capped GLDAddition MTVPs count to 10_000
 -   Chore [upload_datamodels]: Fix two Pydantic deprecation warnings.
 -   Chore [Docker]: Extend .dockerignore file.
 -   Chore [Dependencies]: Address dependabot warnings by bumping packages.

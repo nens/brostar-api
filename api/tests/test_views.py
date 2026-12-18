@@ -18,6 +18,63 @@ def api_client():
     return APIClient()
 
 
+@pytest.mark.parametrize(
+    ("measurement_count", "expected_status"),
+    [(10_000, 201), (10_001, 400)],
+)
+@pytest.mark.django_db
+def test_uploadtask_view_post_gld_addition_measurement_limit(
+    api_client, user, userprofile, organisation, measurement_count, expected_status
+):
+    pair = {
+        "censorReason": None,
+        "censoringLimitvalue": None,
+        "statusQualityControl": "onbeslist",
+        "time": "2021-01-19T09:16:00+01:00",
+        "value": -1.8,
+    }
+    data = {
+        "bro_domain": "GLD",
+        "project_number": "1",
+        "registration_type": "GLD_Addition",
+        "request_type": "registration",
+        "metadata": {
+            "requestReference": "test",
+            "deliveryAccountableParty": "12345678",
+            "qualityRegime": "IMBRO",
+            "broId": "GLD00000001234",
+        },
+        "sourcedocument_data": {
+            "beginPosition": "2021-01-19",
+            "date": "2025-01-09",
+            "endPosition": "2025-01-09",
+            "investigatorKvk": "24483298",
+            "observationType": "reguliereMeting",
+            "processReference": "NPR_ISO.TR23211v2009",
+            "evaluationProcedure": "oordeelDeskundig",
+            "measurementInstrumentType": "drukSensor",
+            "airPressureCompensationType": "None",
+            "resultTime": "2025-01-09T09:52:00+01:00",
+            "timeValuePairs": [pair.copy() for _ in range(measurement_count)],
+            "validationStatus": "voorlopig",
+        },
+        "data_owner": organisation.uuid,
+    }
+    api_client.force_authenticate(user=user)
+    existing_task_count = api_models.UploadTask.objects.count()
+
+    response = api_client.post("/api/uploadtasks/", data, format="json")
+
+    assert response.status_code == expected_status
+    if measurement_count > 10_000:
+        assert (
+            response.data["detail"] == "Too many measurement provided, limit is 10 000."
+        )
+        assert api_models.UploadTask.objects.count() == existing_task_count
+    else:
+        assert api_models.UploadTask.objects.count() == existing_task_count + 1
+
+
 @pytest.mark.django_db
 def test_user_view_set_list(api_client, user):
     """Test the UserViewSet listview"""
