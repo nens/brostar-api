@@ -22,6 +22,7 @@
 -   Chore [Files]: Cleanup unused files
 -   Chore [upload_datamodels]: Fix two Pydantic deprecation warnings.
 -   Chore [Docker]: Extend .dockerignore file.
+-   Chore [Dependencies]: Address dependabot warnings by bumping packages.
 -   Chore [DRF]: Fix UnorderedObjectListWarning.
 
 
