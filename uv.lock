@@ -145,7 +145,7 @@ wheels = [
 
 [[package]]
 name = "brostar-api"
-version = "1.87.dev0"
+version = "2.1.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "celery", extra = ["redis"] },

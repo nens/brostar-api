@@ -3,7 +3,7 @@
 ## 2.1 (unreleased)
 
 
-- Nothing changed yet.
+-   Bugfix [Migrations]: add migrations for bro-domains (UploadTask) and delivery context (GUF)
 
 
 ## 2.0 (2026-12-18)
