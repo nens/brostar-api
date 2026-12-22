@@ -1,6 +1,6 @@
 # Changelog for BROStar API
 
-## 2.1 (unreleased)
+## 2.1 (2026-12-22)
 
 
 -   Bugfix [Cleanup]: Added batching to avoid timeout during database requests
