@@ -3,7 +3,7 @@
 ## 2.1 (unreleased)
 
 
-- Nothing changed yet.
+-   Bugfix [Cleanup]: Added batching to avoid timeout during database requests
 
 
 ## 2.0 (2026-12-18)
