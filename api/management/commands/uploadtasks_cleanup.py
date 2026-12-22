@@ -7,6 +7,7 @@ from django.utils import timezone
 from api.models import Organisation, UploadTask
 
 logger = logging.getLogger("general")
+BATCH_SIZE = 500
 
 
 class Command(BaseCommand):
@@ -39,14 +40,13 @@ class Command(BaseCommand):
             logger.info(f"{org.name} - {org.kvk_number} - {org.uuid}")
 
             uploadtasks = UploadTask.objects.filter(data_owner=org)
+            task_count = uploadtasks.count()
 
-            if uploadtasks.count() < count:
-                logger.info(
-                    f"Skipping {org.name} with only {uploadtasks.count()} tasks"
-                )
+            if task_count < count:
+                logger.info(f"Skipping {org.name} with only {task_count} tasks")
                 continue
 
-            ## Get the IDs of the 1000 most recent tasks to keep
+            # Get the IDs of the most recent tasks to keep.
             recent_ids = (
                 UploadTask.objects.filter(data_owner=org)
                 .order_by("-created")
@@ -55,9 +55,14 @@ class Command(BaseCommand):
 
             # Now select tasks older than 30 days and NOT in the recent 1000
             cutoff_date = timezone.now() - timezone.timedelta(days=30)
-            uploadtasks = uploadtasks.exclude(uuid__in=Subquery(recent_ids)).filter(
-                created__lt=cutoff_date
+            uploadtasks = (
+                uploadtasks.exclude(uuid__in=Subquery(recent_ids))
+                .filter(created__lt=cutoff_date)
+                .order_by("created", "uuid")
             )
 
             logger.info(f"Deleting {uploadtasks.count()} tasks for {org.name}")
-            uploadtasks.delete()
+            while batch_ids := list(
+                uploadtasks.values_list("uuid", flat=True)[:BATCH_SIZE]
+            ):
+                uploadtasks.filter(uuid__in=batch_ids).delete()

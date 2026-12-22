@@ -3,6 +3,7 @@
 ## 2.1 (unreleased)
 
 
+-   Bugfix [Cleanup]: Added batching to avoid timeout during database requests
 -   Bugfix [Migrations]: add migrations for bro-domains (UploadTask) and delivery context (GUF)
 
 
